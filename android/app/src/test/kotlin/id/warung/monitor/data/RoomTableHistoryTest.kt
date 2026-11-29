@@ -30,6 +30,7 @@ class RoomTableHistoryTest {
     private lateinit var dao: TableLogDao
     private lateinit var history: RoomTableHistory
     private var databaseBytes = 0L
+    private var freeStorageBytes = Long.MAX_VALUE
 
     @Before
     fun setUp() {
@@ -38,7 +39,11 @@ class RoomTableHistoryTest {
             MonitorDatabase::class.java,
         ).allowMainThreadQueries().build()
         dao = database.tableLogs()
-        history = RoomTableHistory(dao, DatabaseSize { databaseBytes })
+        history = RoomTableHistory(
+            dao,
+            DatabaseSize { databaseBytes },
+            freeStorage = FreeStorage { freeStorageBytes },
+        )
     }
 
     @After
@@ -55,6 +60,30 @@ class RoomTableHistoryTest {
         assertEquals("occupied", row.status)
         assertEquals(1_000L, row.eventAt)
         assertFalse("a new row is never synced", row.syncStatus)
+    }
+
+    @Test
+    fun a_device_with_little_free_storage_does_not_write_history() = runTest {
+        freeStorageBytes = 49L * 1024L * 1024L
+
+        history.record("meja-1", SyncTableStatus.OCCUPIED, eventAtMillis = 1_000L)
+
+        assertEquals(
+            "the outbox stays authoritative; only the optional log is skipped",
+            0,
+            dao.recent(limit = 10).size,
+        )
+    }
+
+    @Test
+    fun history_resumes_when_free_storage_returns_above_the_threshold() = runTest {
+        freeStorageBytes = 49L * 1024L * 1024L
+        history.record("meja-1", SyncTableStatus.OCCUPIED, eventAtMillis = 1_000L)
+        freeStorageBytes = 50L * 1024L * 1024L
+
+        history.record("meja-2", SyncTableStatus.AVAILABLE, eventAtMillis = 2_000L)
+
+        assertEquals(listOf("meja-2"), dao.recent(limit = 10).map { it.tableId })
     }
 
     @Test

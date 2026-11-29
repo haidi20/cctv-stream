@@ -34,8 +34,9 @@ disimpan `KeystoreSyncTokenStore` (AES-256-GCM `AndroidKeyStore`, file `filesDir
 bukan di pref DataStore seperti base URL. Retensi lokal sudah berjalan: `table_logs` ditulis
 `TableEventRecorder` setelah outbox durable, ditandai `synced` lewat ACK, dipangkas
 `HistoryPruneWorker` (harian + sekali saat start) memakai jendela 3/7/14/30 hari dan batas
-10 000 baris, dan diatur dari layar "Penyimpanan & Riwayat". Yang belum ada: `/v1/snapshot`,
-guard berhenti menulis log saat storage < 50 MB (§6), server nyata, dan decoder Rust.
+10 000 baris, dan diatur dari layar "Penyimpanan & Riwayat". Guard storage < 50 MB (§6) sudah
+ada di `RoomTableHistory` lewat seam `FreeStorage` (`StatFs` di `SyncModule`). Yang belum ada:
+banner peringatan storage di UI, `/v1/snapshot`, server nyata, dan decoder Rust.
 Pembagian di atas adalah batas tanggung jawab, bukan deskripsi fitur lengkap.
 
 Alasannya: WorkManager dan Room adalah API platform Android yang butuh `Context` dan

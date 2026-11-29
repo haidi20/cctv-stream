@@ -16,7 +16,9 @@ import id.warung.monitor.core.sync.HeartbeatTransport
 import id.warung.monitor.core.sync.LocalHistoryStore
 import id.warung.monitor.core.sync.RetentionSettings
 import id.warung.monitor.core.database.MonitorDatabase
+import android.os.StatFs
 import id.warung.monitor.data.DatabaseSize
+import id.warung.monitor.data.FreeStorage
 import id.warung.monitor.data.OutboxRepository
 import id.warung.monitor.data.RoomTableHistory
 import id.warung.monitor.data.TableHistory
@@ -70,6 +72,18 @@ object SyncModule {
     @Singleton
     fun provideDatabaseSize(@ApplicationContext context: Context): DatabaseSize =
         DatabaseSize { context.getDatabasePath(MonitorDatabase.NAME).length() }
+
+    /**
+     * Free space on the data partition. A failed probe must not stop history
+     * writes, so the seam reports unlimited space instead of throwing.
+     */
+    @Provides
+    @Singleton
+    fun provideFreeStorage(@ApplicationContext context: Context): FreeStorage =
+        FreeStorage {
+            runCatching { StatFs(context.filesDir.absolutePath).availableBytes }
+                .getOrDefault(Long.MAX_VALUE)
+        }
 
     @Provides
     @Singleton

@@ -17,6 +17,11 @@ fun interface DatabaseSize {
     fun bytes(): Long
 }
 
+/** Free space on the data partition; a seam so tests never read the filesystem. */
+fun interface FreeStorage {
+    fun bytes(): Long
+}
+
 /**
  * Room-backed `table_logs`.
  *
@@ -30,9 +35,11 @@ fun interface DatabaseSize {
 class RoomTableHistory @Inject constructor(
     private val logs: TableLogDao,
     private val databaseSize: DatabaseSize,
+    private val freeStorage: FreeStorage = FreeStorage { Long.MAX_VALUE },
 ) : TableHistory, TableHistoryPruner, LocalHistoryStore {
 
     override suspend fun record(tableId: String, status: SyncTableStatus, eventAtMillis: Long) {
+        if (freeStorage.bytes() < MIN_FREE_STORAGE_BYTES) return
         withContext(Dispatchers.IO) {
             logs.insert(
                 TableLogEntity(
@@ -59,5 +66,10 @@ class RoomTableHistory @Inject constructor(
 
     override suspend fun stats(): LocalHistoryStats = withContext(Dispatchers.IO) {
         LocalHistoryStats(rows = logs.count(), databaseBytes = databaseSize.bytes())
+    }
+
+    companion object {
+        /** Below 50 MB, history writes stop; the outbox and engine keep running. */
+        const val MIN_FREE_STORAGE_BYTES: Long = 50L * 1024L * 1024L
     }
 }
