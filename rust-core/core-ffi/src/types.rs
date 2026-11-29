@@ -365,4 +365,25 @@ pub struct EngineConfig {
     /// larger than half the frame cannot remove "too small" boxes, it removes
     /// every box, so it is a configuration error rather than a setting.
     pub min_box_px: Option<u32>,
+    /// Square model input side length, in pixels.
+    ///
+    /// `None` keeps the detector default (640). Validated to `32..=1280` and a
+    /// multiple of 32, the same bounds the decoder enforces, so a caller cannot
+    /// ask for a tensor the model cannot accept.
+    ///
+    /// Raising this is the only way to give a distant person more pixels before
+    /// the model sees them: a 40 px person in a 640 capture stays 40 px in a
+    /// 640 input, but becomes 60 px at 960. The cost is quadratic (~2.25x at
+    /// 960), so it must not be raised without measuring latency on the device
+    /// (`docs/detection-quality-todo.md` Q-10).
+    ///
+    /// A model that declares a static square input keeps its own size, so this
+    /// field only changes a dynamic-axis export (the usual Ultralytics
+    /// `dynamic=True`).
+    ///
+    /// The UniFFI default keeps the generated Kotlin constructor backward
+    /// compatible: a call site written before this field existed keeps
+    /// compiling and gets `None`, so adding the knob cannot break an app build.
+    #[uniffi(default = None)]
+    pub input_size: Option<u32>,
 }
