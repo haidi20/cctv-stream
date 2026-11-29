@@ -202,8 +202,12 @@ daftar": pakai pustaka di atas ketika kode baru memang membutuhkannya, dan jaga
     memuat WIP lain) -> `git push` ke branch aktif. Jangan commit bila gate belum hijau,
     perubahan belum lengkap, atau pengguna menyatakan "jangan commit" pada giliran itu;
     laporkan apa yang tertunda beserta alasannya.
-11. **PowerShell**: gunakan `shell: powershell`; `Remove-Item` diblokir kebijakan - hapus
-    file lewat `apply_patch` atau `[System.IO.File]::Delete()`. File `.md` UTF-8 tanpa BOM;
+11. **PowerShell, tanpa WSL.** Gunakan `shell: powershell` untuk setiap perintah; jangan
+    pernah menyetel `shell` ke `bash`/WSL. Repo ini tidak punya skrip `.sh`, dan semua
+    tool (cargo, cargo-ndk, python, adb, gradlew.bat) berjalan native di Windows. Bila
+    VM WSL tidak sengaja hidup, bersihkan dengan `wsl.exe --shutdown` dan pastikan
+    `vmmemWSL` hilang. `Remove-Item` diblokir kebijakan - hapus file lewat
+    `apply_patch` atau `[System.IO.File]::Delete()`. File `.md` UTF-8 tanpa BOM;
     verifikasi dengan `[System.IO.File]::ReadAllText($p,[Text.Encoding]::UTF8)`.
 12. Cargo/rustup menulis progres ke stderr; exit code PowerShell bisa menyesatkan. Cek
     `$LASTEXITCODE` setelah perintah.
@@ -212,6 +216,21 @@ daftar": pakai pustaka di atas ketika kode baru memang membutuhkannya, dan jaga
     Bila analisis visual benar-benar diperlukan, lakukan lewat skrip Python (mis. Pillow
     atau OpenCV) yang mencetak angka/teks - bukan dengan menampilkan gambar. Diagram
     teknis ditulis sebagai ASCII/markdown, bukan berkas gambar.
+14. **Git worktree untuk kerja paralel.** Satu task besar = satu worktree di luar folder
+    utama, mis. `git worktree add ..\cctv-stream-rust -b feat/<topik> HEAD`. Aturan:
+    - Kotlin/Compose dikerjakan di worktree utama; pekerjaan Rust (`rust-core/`,
+      `contracts/`) dipindah ke worktree Rust agar WIP kedua sisi tidak tercampur.
+    - Worktree adalah checkout bersih: `android/local.properties`, `jniLibs/`,
+      `testdata/videos/`, dan `*.onnx` tidak ikut karena di-`.gitignore`. Untuk gate
+      Rust (`cargo test`, `cargo clippy`, `cargo ndk`) tidak ada yang perlu disalin;
+      untuk task Kotlin di worktree, jalankan `tools/android-build/build-rust.ps1`
+      atau salin `jniLibs/` dan `local.properties` dari tree utama lebih dulu.
+    - `ANDROID_HOME`/`ANDROID_SDK_ROOT` global cukup; `~/.cargo` dan `~/.gradle` dipakai
+      bersama sehingga dependency tidak diunduh ulang.
+    - `rust-core/target` ~1,1 GB per worktree; sisakan >= 10 GB bebas, dan setelah
+      merge bersihkan dengan `git worktree remove --force <path>` lalu hapus branch-nya.
+    - Commit tetap lewat `gitpush`: satu task = satu commit di branch worktree, lalu
+      merge/push hanya sesuai instruksi pengguna pada giliran itu.
 
 ## 5. Gate verifikasi
 

@@ -117,6 +117,19 @@ object AppModule {
     @Provides
     fun provideEngineStartPlanner(): EngineStartPlanner = EngineStartPlanner()
 
+    /**
+     * The provider has a secondary no-arg constructor for host tests, which
+     * hides its primary one from Dagger. Binding it here keeps the production
+     * path on the install-stamp retry and the redacted load log
+     * (`docs/kotlin-rust-gaps.md` G-06).
+     */
+    @Provides
+    @Singleton
+    fun provideEngineProvider(
+        installStamp: InstallStamp,
+        diagnostics: EngineLoadDiagnostics,
+    ): EngineProvider = EngineProvider(installStamp, diagnostics)
+
     @Provides
     fun provideCameraIdFactory(): CameraIdFactory = CameraIdFactory {
         CameraId("cam-" + UUID.randomUUID().toString().replace("-", "").take(20))
@@ -140,6 +153,16 @@ object AppModule {
     @Provides
     @Singleton
     fun provideEngineChangeSignal(source: RustEngineEventSource): EngineChangeSignal = source
+
+    /**
+     * Home shows why the totals froze; the pump owns the count and the class
+     * name, Home owns only the sentence (`docs/kotlin-rust-gaps.md` G-05).
+     */
+    @Provides
+    @Singleton
+    fun provideFrameDeliveryHealthSource(
+        source: id.warung.monitor.engine.FramePumpHealthSource,
+    ): id.warung.monitor.feature.home.domain.FrameDeliveryHealthSource = source
 
     /**
      * Rust is the only owner of per-table status and person boxes. The status
