@@ -29,6 +29,7 @@ import id.warung.monitor.feature.home.domain.AnalysisScope
 import id.warung.monitor.feature.home.domain.AnalysisStatus
 import id.warung.monitor.feature.home.domain.AnalysisTable
 import id.warung.monitor.feature.home.domain.DetectionRect
+import id.warung.monitor.feature.home.domain.FrameDeliveryHealth
 import id.warung.monitor.feature.home.domain.HomeUiState
 import id.warung.monitor.feature.home.domain.HomeOverlay
 import id.warung.monitor.feature.home.domain.NetworkReach

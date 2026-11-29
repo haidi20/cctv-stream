@@ -142,6 +142,16 @@ object AppModule {
     fun provideEngineChangeSignal(source: RustEngineEventSource): EngineChangeSignal = source
 
     /**
+     * Home shows why the totals froze; the pump owns the count and the class
+     * name, Home owns only the sentence (`docs/kotlin-rust-gaps.md` G-05).
+     */
+    @Provides
+    @Singleton
+    fun provideFrameDeliveryHealthSource(
+        source: id.warung.monitor.engine.FramePumpHealthSource,
+    ): id.warung.monitor.feature.home.domain.FrameDeliveryHealthSource = source
+
+    /**
      * Rust is the only owner of per-table status and person boxes. The status
      * source already reads the same engine, so it serves both interfaces
      * instead of opening a second FFI path.

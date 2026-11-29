@@ -154,16 +154,19 @@ Semua butir di bawah ini tidak memunculkan crash, tidak menggagalkan gate, dan t
 terlihat di layar. Itulah alasan bagian ini ditulis terpisah dari P0: nilainya baru
 terasa saat ada masalah di lapangan.
 
-Status 2026-11-28: **G-04, G-05, G-06, G-07, G-08, G-09, G-10, G-11, G-12, G-13, G-14,
+Status 2026-11-30: **G-04, G-05, G-06, G-07, G-08, G-09, G-10, G-11, G-12, G-13, G-14,
 G-19 sudah ditambal** dan dijaga test host
 (`EngineErrorClassificationTest`, `EngineFramePumpFailureTest`, `EngineProviderRetryTest`,
 `TableEventRecorderTest`, `InferenceCadenceTest`, `EngineFramePumpTest`,
 `RustEngineStatusSourceTest`, `EngineAssetPathsTest`) atau test Rust (`api.rs` panic listener dan `set_tables`)
 serta instrumented (`EngineAbiTest`). Catatan jujur per butir:
 
-- G-05 menghitung kegagalan dan mengekspos `EngineFramePump.state`, tetapi banner Home
-  untuk status `Failing` belum dipasang; angka `consecutiveFailures` baru bisa dibaca
-  kode yang memegang pompa.
+- G-05 menghitung kegagalan dan mengekspos `EngineFramePump.state`, dan banner Home untuk
+  status `Failing` sudah dipasang: `FramePumpHealthSource` memetakan state pompa ke
+  `FrameDeliveryHealth` (failing, streak, nama kelas error - tanpa throwable) lewat seam
+  `FrameDeliveryHealthSource`, lalu `HomeScreen` menampilkan "Deteksi berhenti" + tombol
+  "Muat ulang video" hanya saat stream masih `Live`. Host: `FrameDeliveryHealthTest`,
+  `HomeFrameDeliveryTest`, `HomeFrameDeliveryNoticeTest`.
 - G-06 menyimpan nama kelas error di `EngineProvider.lastLoadErrorForTest` dan menyediakan
   `resetForRetry()`, tetapi belum ada pemanggil produksi yang memicunya setelah update APK.
 - G-07 menghitung `TableEventRecorder.lostEvents()` per proses; field heartbeat
@@ -203,7 +206,7 @@ serta instrumented (`EngineAbiTest`). Catatan jujur per butir:
 | ID | Bukti | Gejala diam | Tambalan minimum | Uji penjaga |
 | --- | --- | --- | --- | --- |
 | **G-04** | `RustCameraSession.kt:195-196` mengklasifikasi error dengan `message.contains("tables")` / `"config"` | Pesan error Rust berubah sedikit -> peta yang ditolak dilaporkan sebagai `Unavailable`, atau sebaliknya; pengguna disuruh "coba lagi" padahal JSON-nya salah | Tangkap tipe: `catch (e: EngineException.Tables)` -> `Rejected`, `catch (e: EngineException.Config)` -> `Unavailable`; substring hanya sebagai fallback yang diberi komentar | Host: fake engine yang melempar `EngineException.Tables` (tanpa kata "tables" di pesan) tetap `Rejected` |
-| **G-05** | `EngineFramePump.kt:115-121` membuang semua throwable dari `pushFrame`; `:105-111` membuang kegagalan `captureInto` | Format/size frame yang salah, atau engine yang selalu menolak, berhenti tanpa satu pun jejak; total tetap "—" selamanya | Penghitung `consecutivePushFailures` + `observability` (bukan `Log` dengan data frame) + sinyal ke Home setelah N kegagalan berturut | Host: fake `pushFrame` selalu melempar -> setelah 3 tick status pompa `Failing`, bukan `Idle` |
+| **G-05** | `EngineFramePump.kt:115-121` membuang semua throwable dari `pushFrame`; `:105-111` membuang kegagalan `captureInto` | Format/size frame yang salah, atau engine yang selalu menolak, berhenti tanpa satu pun jejak; total tetap "—" selamanya | **Selesai**: penghitung `consecutiveFailures` + `EngineFramePumpState.lastFailureKind` (nama kelas, bukan throwable) + `FramePumpHealthSource` -> `FrameDeliveryHealthSource` -> `HomeUiState.frameDelivery`; banner `FrameDeliveryNotice` menyebut penyebab + streak dan menawarkan "Muat ulang video", hanya saat `StreamUiState.Live` | Host: `FrameDeliveryHealthTest` (ambang 3), `HomeFrameDeliveryTest` (failing masuk state, pulih menghapus, sumber error tidak menjatuhkan Home), `HomeFrameDeliveryNoticeTest` (4 test Robolectric termasuk stream mati tidak menampilkan banner basi) |
 | **G-06** | `EngineProvider.kt`: `catch (error: Throwable) { failed = true; return null }` | `UnsatisfiedLinkError` (`.so` tidak cocok, ABI salah, update parsial) membuat aplikasi `Unavailable` sepanjang proses tanpa satu baris diagnosis | Satu log ter-redaksi (nama error + ABI) lewat jalur observability, dan izinkan satu percobaan ulang setelah `filesDir` berubah/versi berubah | Host: setelah `failed` di-set, `engineOrNull()` bisa mencoba lagi sekali bila `resetForRetry()` dipanggil |
 | **G-07** | `TableEventRecorder.kt:143-146` menelan kegagalan tulis ("event is lost") | Outbox kosong dianggap "belum ada transisi", padahal transisi terjadi dan hilang; dashboard/`table_logs` jadi bolong tanpa alarm | Penghitung `lostEvents` per proses, dikirim di `runtime`/heartbeat (schema sudah punya slot opsional) | Host: outbox yang selalu gagal -> `lostEvents` bertambah, `awaitIdle()` tetap selesai |
 | **G-08** | `EngineFramePump.kt:171` memanggil `engine.pushFrame(...)` dan membuang `List<TableEvent>` yang dikembalikan (kontrak Rust: `api.rs:213`) | Dua jalur kebenaran: listener (`RustEngineEventSource`, `TableEventRecorder`) dan nilai balik. Transisi yang terjadi sebelum `subscribe` berhasil hanya terlihat lewat polling; kalau suatu saat listener dihapus, tidak ada test yang gagal | **Selesai**: `pushFrameOffMain` mengembalikan event dan meneruskannya ke `TableEventRecorder.recordObserved`; kunci dedupe menjadi `(status, sinceMs)` karena listener dan nilai balik menurunkan epoch dari jam dinding masing-masing. Listener tetap ada untuk `Stream` dan untuk transisi saat tidak ada preview terbuka | Host: `TableEventRecorderTest` (transisi yang hanya datang dari `pushFrame` tetap masuk outbox, dua jalur untuk transisi yang sama = satu baris, dua transisi = dua baris) + `EngineFramePumpTest` (sink menerima event, daftar kosong tidak memanggil sink, sink yang melempar tidak membuat frame terlihat gagal). Instrumented `EngineAbiTest` untuk perbandingan dua kanal di perangkat **belum** ditulis |

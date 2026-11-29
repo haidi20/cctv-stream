@@ -88,6 +88,7 @@ import id.warung.monitor.feature.home.domain.AnalysisTable
 import id.warung.monitor.feature.home.domain.CountingNotice
 import id.warung.monitor.feature.home.domain.DetectionOverlayStyle
 import id.warung.monitor.feature.home.domain.DetectionRect
+import id.warung.monitor.feature.home.domain.FrameDeliveryHealth
 import id.warung.monitor.feature.home.domain.HomeOverlay
 import id.warung.monitor.feature.home.domain.HomePowerMode
 import id.warung.monitor.feature.home.domain.HomeUiState
@@ -156,6 +157,44 @@ fun HomeScreen(
 }
 
 @Composable
+private fun FrameDeliveryNotice(state: HomeUiState, onRetry: () -> Unit) {
+    val health = state.frameDelivery
+    if (!health.failing) return
+    if (state.stream !is StreamUiState.Live) return
+    Card(modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("frame-delivery-notice")) {
+        Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+            Text(
+                text = "Deteksi berhenti: frame video tidak sampai ke engine.",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.testTag("frame-delivery-reason"),
+            )
+            Text(
+                text = frameDeliveryDetail(health),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = onRetry,
+                modifier = Modifier.fillMaxWidth().testTag("frame-delivery-retry"),
+            ) { Text("Muat ulang video") }
+        }
+    }
+}
+
+/**
+ * Second line under the frozen-total warning.
+ *
+ * Names the failing class and the streak length when the pump knows them,
+ * because a class name tells support what "nothing detected" does not.
+ */
+internal fun frameDeliveryDetail(health: FrameDeliveryHealth): String {
+    val kind = health.lastFailureKind ?: return "Angka di atas tidak bergerak sampai video dibuka ulang."
+    return "Angka di atas tidak bergerak sampai video dibuka ulang (kegagalan: " +
+        "$kind, ${health.consecutiveFailures}x)."
+}
+
+@Composable
 private fun CompactHome(
     state: HomeUiState,
     onScan: () -> Unit,
@@ -210,6 +249,7 @@ private fun CompactHome(
         Spacer(Modifier.height(12.dp))
         Totals(state)
         CountingNoticeLine(state, onManageCameras)
+        FrameDeliveryNotice(state, onRetry)
         Spacer(Modifier.height(16.dp))
         PrimaryActions(state, onScan, onRetry, onReconnect)
         Spacer(Modifier.height(24.dp))
@@ -277,6 +317,7 @@ private fun WideHome(
                 Spacer(Modifier.height(16.dp))
                 Totals(state, stacked = true)
                 CountingNoticeLine(state, onManageCameras)
+                FrameDeliveryNotice(state, onRetry)
             }
             Spacer(Modifier.height(12.dp))
             PrimaryActions(state, onScan, onRetry, onReconnect)

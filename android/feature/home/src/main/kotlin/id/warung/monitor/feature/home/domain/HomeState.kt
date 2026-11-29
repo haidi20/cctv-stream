@@ -124,6 +124,16 @@ data class HomeUiState(
     val loading: Boolean = true,
     /** True while a user-triggered reconnect is in flight; stops click spam. */
     val reconnecting: Boolean = false,
+    /**
+     * Whether frames captured from the preview are actually reaching Rust.
+     *
+     * The pump lives in app because it reads a TextureView, so Home gets
+     * only this verdict. Without it a frame that never arrives leaves the
+     * totals frozen with no error anywhere, indistinguishable from nobody
+     * sitting at a table (docs/kotlin-rust-gaps.md G-05). Rendered only
+     * while the stream is live, so a closed camera leaves no stale warning.
+     */
+    val frameDelivery: FrameDeliveryHealth = FrameDeliveryHealth.Healthy,
 ) {
     val hasCamera: Boolean get() = camera != null
 
@@ -457,6 +467,41 @@ fun interface TableMappingSource {
  */
 fun interface EngineChangeSignal {
     fun changes(): kotlinx.coroutines.flow.Flow<Unit>
+}
+
+/**
+ * Verdict from the frame pump: are captured frames reaching Rust?
+ *
+ * The pump is owned by app because it reads a TextureView, so Home receives
+ * only the verdict. The throwable itself never crosses this seam: just its
+ * class name, never a frame buffer, path, or credential.
+ */
+data class FrameDeliveryHealth(
+    /** True once [THRESHOLD] consecutive frames failed to reach Rust. */
+    val failing: Boolean = false,
+    /** Length of the current streak; one delivered frame resets it to 0. */
+    val consecutiveFailures: Int = 0,
+    /** Simple class name of the last failure, for a support report. */
+    val lastFailureKind: String? = null,
+) {
+    companion object {
+        /** Mirrors EngineFramePump.FAILURE_THRESHOLD; a test pins the pair. */
+        const val THRESHOLD: Int = 3
+
+        /** Nothing is wrong: no streak and nothing to show. */
+        val Healthy: FrameDeliveryHealth = FrameDeliveryHealth()
+    }
+}
+
+/**
+ * Pump health as a flow: the current verdict, then every change.
+ *
+ * A missing implementation keeps reporting [FrameDeliveryHealth.Healthy], so
+ * a JVM test or a build without the pump never claims a failure it cannot
+ * see.
+ */
+fun interface FrameDeliveryHealthSource {
+    fun health(): kotlinx.coroutines.flow.Flow<FrameDeliveryHealth>
 }
 
 /** Preview state owned by the app-level player, not by a composable. */

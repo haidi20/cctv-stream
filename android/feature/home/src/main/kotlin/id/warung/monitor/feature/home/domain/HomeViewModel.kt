@@ -56,6 +56,7 @@ class HomeViewModel @Inject constructor(
     private val monitoringPreference: MonitoringPreference = InMemoryMonitoringPreference(),
     private val secrets: CameraSecretReader = CameraSecretReader { null },
     private val mappingSource: TableMappingSource = TableMappingSource { emptyFlow() },
+    private val frameDelivery: FrameDeliveryHealthSource = FrameDeliveryHealthSource { emptyFlow() },
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(HomeUiState())
@@ -88,6 +89,7 @@ class HomeViewModel @Inject constructor(
         observeEngineChanges()
         observeMapping()
         observeCounting()
+        observeFrameDelivery()
         startPolling()
         publishMonitoringState()
     }
@@ -120,6 +122,24 @@ class HomeViewModel @Inject constructor(
             session.counting.collect { counting ->
                 _state.update { it.copy(counting = counting) }
             }
+        }
+    }
+
+    /**
+     * Mirrors the pump verdict so a frozen total has a visible cause.
+     *
+     * Only the verdict crosses: no throwable, frame, or path. A source that
+     * throws ends the collection instead of failing Home, and a build without
+     * the pump never emits at all, leaving the state healthy
+     * (docs/kotlin-rust-gaps.md G-05).
+     */
+    private fun observeFrameDelivery() {
+        viewModelScope.launch {
+            frameDelivery.health()
+                .catch { }
+                .collect { health ->
+                    _state.update { it.copy(frameDelivery = health) }
+                }
         }
     }
 
