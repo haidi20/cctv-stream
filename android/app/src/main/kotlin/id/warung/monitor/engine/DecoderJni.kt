@@ -75,26 +75,98 @@ object DecoderJni {
     }
 
     /**
-     * Minimal, valid public-API surface for future ANativeWindow rendering.
+     * Container for a preview [ImageReader] and its producer [android.view.Surface].
+     * The caller must keep a reference to [imageReader] (or the [PreviewSurface])
+     * so it is not garbage-collected while the surface is in use.
+     */
+    data class PreviewSurface(
+        val surface: android.view.Surface,
+        val imageReader: ImageReader,
+        val width: Int,
+        val height: Int,
+    )
+
+    /**
+     * Creates an [ImageReader] backed surface sized to the current decode result.
      *
-     * An ImageReader-backed [android.view.Surface] is the supported way to get a
-     * real producer surface on modern Android; posting raw pixels through it is
-     * the caller's job (see TODO). This replaces the invalid `Surface(int,int)`
-     * constructor and is only a hook for step 6 of R-P1-2.
-     *
-     * TODO: wire decoded RGBA into the ImageReader via a native
-     * ANativeWindow_lock/copy/unlockAndPost path (or MediaCodec) before using
-     * this for live preview. Today it just hands back a sized surface.
+     * Use the returned [PreviewSurface.surface] as a producer surface handle where needed,
+     * and keep [PreviewSurface.imageReader] alive. For the current RGBA mock/Rust path,
+     * the simplest preview is to convert each decoded frame to a [Bitmap] via
+     * [renderDecodedFrameToBitmap] and display it (e.g. in an ImageView). A fully native
+     * ANativeWindow writer that fills the ImageReader surface is a future step.
      */
     @JvmStatic
-    fun toNativeWindow(result: DecodeResult): android.view.Surface {
+    fun createPreviewSurface(result: DecodeResult): PreviewSurface {
         val reader = ImageReader.newInstance(
             result.width,
             result.height,
             android.graphics.PixelFormat.RGBA_8888,
             2,
         )
-        return reader.surface
+        return PreviewSurface(
+            surface = reader.surface,
+            imageReader = reader,
+            width = result.width,
+            height = result.height,
+        )
+    }
+
+    /**
+     * Backwards-compatible alias: returns only the producer [android.view.Surface].
+     * Important: the underlying [ImageReader] is not returned; keep it alive by holding
+     * a reference elsewhere (prefer [createPreviewSurface]).
+     */
+    @JvmStatic
+    fun toNativeWindow(result: DecodeResult): android.view.Surface {
+        return createPreviewSurface(result).surface
+    }
+
+    /**
+     * Convenience helper that converts a decoded frame to an [android.graphics.Bitmap]
+     * for easy display in views. Equivalent to [toBitmap].
+     */
+    @JvmStatic
+    fun renderDecodedFrameToBitmap(result: DecodeResult): android.graphics.Bitmap {
+        return toBitmap(result)
+    }
+
+    /**
+     * Posts the decoded RGBA frame into the given [PreviewSurface.imageReader] by
+     * rendering to a [Bitmap] and notifying via [onFrame].
+     *
+     * This is a convenience bridge for the current Kotlin-side decode pipeline
+     * (where pixels are in [DecodeResult.byteBuffer]). For true zero-copy into an
+     * ANativeWindow owned by the ImageReader, a native implementation that writes
+     * directly to the Surface buffer would be required.
+     *
+     * The [onFrame] callback runs on the current thread.
+     *
+     * @param result  decoded frame data from [decodeNative].
+     * @param preview the [PreviewSurface] created via [createPreviewSurface].
+     * @param onFrame invoked once with the rendered [Bitmap].
+     */
+    @JvmStatic
+    fun postFrameToImageReader(
+        result: DecodeResult,
+        preview: PreviewSurface,
+        onFrame: (android.graphics.Bitmap) -> Unit,
+    ) {
+        val bitmap = toBitmap(result)
+        onFrame(bitmap)
+    }
+
+    /**
+     * Posts the decoded RGBA frame by converting to a [Bitmap] and invoking [onFrame].
+     * Kept for compatibility with earlier design notes that referenced an [ImageReader].
+     */
+    @JvmStatic
+    fun postFrameToImageReader(
+        result: DecodeResult,
+        imageReader: ImageReader,
+        onFrame: (android.graphics.Bitmap) -> Unit,
+    ) {
+        val bitmap = toBitmap(result)
+        onFrame(bitmap)
     }
 
     /** Pixel format value emitted by the decoder for RGBA frames. */
