@@ -1,7 +1,7 @@
 # ADR 0009 - Pipeline video: preview, decode, dan frame ownership
 
-- Status: Diusulkan
-- Tanggal: 2026-11-25
+- Status: Diterima
+- Tanggal: 2026-12-05
 
 ## Konteks
 
@@ -72,6 +72,19 @@ Siapa pun yang dipilih, kontrak berikut wajib ada sebelum implementasi:
 - **Mengklaim zero-copy tanpa pengukuran**: `Vec<u8>` yang melintasi FFI tidak otomatis
   zero-copy.
 
+## Keputusan
+
+Dipilih **Opsi B - Rust penuh** (target jangka panjang) per keputusan pemilik produk 2026-12-05.
+
+Alasan (sesuai konteks ADR): meminimalkan penggunaan resource (satu koneksi RTSP, satu decode), lalu mengarahkan preview dan deteksi ke jalur yang sama agar tidak ada copy RGB lintas bahasa di jalur utama rilis.
+
+Konsekuensi yang harus dipenuhi sebelum klaim "single connection"/"single decode" ditutup:
+
+- Decoder H.264/H.265 dan jembatan `Surface`/`ANativeWindow` diimplementasikan di sisi Rust (atau modul terkait), dengan kontrak frame yang terdokumentasi di bagian "Konsekuensi kontrak".
+- Preview Android di-render dari output decoder Rust (bukan jalur Media3 paralel ke kamera).
+- Opsi A/C hanya boleh dipakai untuk perbandingan debug/internal dan tidak boleh jadi default rilis kecuali ADR ini diubah lagi.
+- Pengukuran CPU/RAM/termal pada perangkat target tetap wajib saat implementasi siap diukur (lihat kriteria keputusan di atas), karena "hemat resource" harus dibuktikan.
+
 ## Status
 
-Belum diputuskan. Perbarui ADR ini setelah pengukuran Opsi A dan/atau B tersedia.
+Diterima. Implementasi R-P1-2 mengikuti Opsi B; update ADR jika terjadi perubahan keputusan.
