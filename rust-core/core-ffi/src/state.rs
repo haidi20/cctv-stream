@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use spatial_engine::{
-    AnalysisRegion as EngineRegion, DebounceConfig, Detection, FrameSize, NormalizedDetection,
-    Point, SpatialEngine, TableConfigSet, ViewGuard, ViewSignature, ViewVerdict,
+    AnalysisRegion as EngineRegion, Anchor, DebounceConfig, Detection, FrameSize,
+    NormalizedDetection, SpatialEngine, TableConfigSet, ViewGuard, ViewSignature, ViewVerdict,
 };
 
 use crate::error::EngineError;
@@ -94,6 +94,9 @@ pub(crate) struct AnalysedBox {
     /// it was last really seen in, so the flag can never flip because of a
     /// missed detection (Q-13).
     pub(crate) in_region: bool,
+    /// Whether the configured anchor had to fall back to the centre because
+    /// the feet are cut off by the bottom frame edge (Q-04).
+    pub(crate) bbox_clipped: bool,
 }
 
 impl AnalysedBox {
@@ -111,6 +114,7 @@ impl AnalysedBox {
             age_ms: now_ms.saturating_sub(captured_at_ms),
             stale: self.misses > 0,
             in_region: self.in_region,
+            bbox_clipped: self.bbox_clipped,
         }
     }
 }
@@ -125,6 +129,12 @@ pub(crate) struct StateInner {
     pub(crate) model_ready: bool,
     pub(crate) config: Option<TableConfigSet>,
     pub(crate) spatial: Option<SpatialEngine>,
+    /// Which point of a person box decides the table they occupy.
+    ///
+    /// Set once per session from [`crate::types::EngineConfig::anchor`] and
+    /// reused by every `install_tables`, so a map saved mid-session keeps
+    /// counting the same way instead of silently reverting to the centre.
+    pub(crate) anchor: Anchor,
     /// Mapped analysis scope, derived from [`StateInner::config`] once per
     /// install instead of once per frame.
     ///
@@ -173,6 +183,7 @@ impl Default for StateInner {
             model_ready: false,
             config: None,
             spatial: None,
+            anchor: Anchor::default(),
             region: None,
             tables: BTreeMap::new(),
             detections: Vec::new(),
@@ -247,7 +258,7 @@ impl StateInner {
         now: Duration,
     ) -> Result<(), EngineError> {
         let config = TableConfigSet::from_json(json)?;
-        let mut spatial = SpatialEngine::new(config.clone(), debounce, now);
+        let mut spatial = SpatialEngine::with_anchor(config.clone(), debounce, now, self.anchor);
         let region = config.analysis_region();
 
         let mut tables = BTreeMap::new();
@@ -390,7 +401,16 @@ impl StateInner {
         let region = self.region;
         let fresh: Vec<AnalysedBox> = detections
             .iter()
-            .map(|detection| analysed_box(detection, frame, self.analysis_seq, now, region))
+            .map(|detection| {
+                analysed_box(
+                    detection,
+                    frame,
+                    self.analysis_seq,
+                    now,
+                    region,
+                    self.anchor,
+                )
+            })
             .collect();
         // A box the newest frame did not contain is kept for a moment with its
         // old stamp, so one bad detection no longer makes the overlay blink
@@ -409,7 +429,7 @@ impl StateInner {
         let normalized: Vec<NormalizedDetection> = detections
             .iter()
             .map(|detection| NormalizedDetection {
-                centroid: detection.centroid(frame),
+                centroid: self.anchor.point(detection.bbox, frame.width, frame.height),
                 confidence: detection.confidence,
             })
             .collect();
@@ -631,6 +651,7 @@ fn analysed_box(
     frame_seq: u64,
     captured_at: Duration,
     region: Option<EngineRegion>,
+    anchor: Anchor,
 ) -> AnalysedBox {
     let width = f64::from(frame.width);
     let height = f64::from(frame.height);
@@ -638,7 +659,7 @@ fn analysed_box(
     let top = (detection.bbox.y / height).clamp(0.0, 1.0);
     let right = ((detection.bbox.x + detection.bbox.width) / width).clamp(left, 1.0);
     let bottom = ((detection.bbox.y + detection.bbox.height) / height).clamp(top, 1.0);
-    let centre = Point::new((left + right) / 2.0, (top + bottom) / 2.0);
+    let anchor_point = anchor.point(detection.bbox, frame.width, frame.height);
     AnalysedBox {
         x: left as f32,
         y: top as f32,
@@ -648,7 +669,8 @@ fn analysed_box(
         frame_seq,
         captured_at,
         misses: 0,
-        in_region: region.is_some_and(|region| region.contains(centre)),
+        in_region: region.is_some_and(|region| region.contains(anchor_point)),
+        bbox_clipped: anchor.uses_fallback(detection.bbox, frame.height),
     }
 }
 
@@ -786,6 +808,69 @@ mod tests {
         assert_eq!(state.aggregate(), (1, 0, 0));
     }
 
+    #[test]
+    fn a_seated_person_counts_only_under_the_configured_anchor() {
+        let frame = FrameSize::new(1280, 720).unwrap();
+        // Body from y=20 to y=160: the centre (90) sits above the polygon
+        // (y=144..288) while the feet (160) are inside it.
+        let person = Detection::new(PixelBox::new(384.0, 20.0, 0.0, 140.0), 0.9);
+
+        let mut centred = StateInner::default();
+        centred
+            .install_tables(TABLES, DebounceConfig::new(Duration::ZERO), Duration::ZERO)
+            .unwrap();
+        centred.unfreeze_stream(Duration::from_millis(10));
+        let events = centred.observe_frame(&[person], frame, Duration::from_millis(20));
+        assert_eq!(
+            events.len(),
+            1,
+            "the first analysed frame is always published"
+        );
+        assert_eq!(
+            events[0].status,
+            TableStatus::Available,
+            "the centre anchor must keep the default behaviour: the seated person is not counted"
+        );
+        let mut bottom = StateInner {
+            anchor: Anchor::BottomCenter,
+            ..StateInner::default()
+        };
+        bottom
+            .install_tables(TABLES, DebounceConfig::new(Duration::ZERO), Duration::ZERO)
+            .unwrap();
+        bottom.unfreeze_stream(Duration::from_millis(10));
+        let events = bottom.observe_frame(&[person], frame, Duration::from_millis(20));
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].status, TableStatus::Occupied);
+        assert!(
+            !bottom.detection_payload()[0].bbox_clipped,
+            "the feet are visible, so the anchor must not report a fallback"
+        );
+    }
+
+    #[test]
+    fn a_person_cut_by_the_bottom_edge_is_flagged_as_a_fallback() {
+        let frame = FrameSize::new(1280, 720).unwrap();
+        // Bottom edge lands exactly on the frame edge: the feet are not seen.
+        let person = Detection::new(PixelBox::new(384.0, 300.0, 0.0, 420.0), 0.9);
+
+        let mut state = StateInner {
+            anchor: Anchor::FootWithFallback,
+            ..StateInner::default()
+        };
+        state
+            .install_tables(TABLES, DebounceConfig::new(Duration::ZERO), Duration::ZERO)
+            .unwrap();
+        state.unfreeze_stream(Duration::from_millis(10));
+        state.observe_frame(&[person], frame, Duration::from_millis(20));
+
+        let payload = state.detection_payload();
+        assert_eq!(payload.len(), 1);
+        assert!(
+            payload[0].bbox_clipped,
+            "a box touching the bottom edge must say the anchor fell back to the centre"
+        );
+    }
     #[test]
     fn first_frame_after_install_can_flip_unknown_to_occupied() {
         let mut state = StateInner::default();
@@ -1052,6 +1137,7 @@ mod tests {
             captured_at: Duration::from_millis(1_000),
             misses: 0,
             in_region: true,
+            bbox_clipped: false,
         };
 
         let fresh = boxed.to_payload(1_050);

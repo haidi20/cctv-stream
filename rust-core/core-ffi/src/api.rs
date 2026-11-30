@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use ai_engine::{Detector, DetectorConfig, RgbFrame};
 use spatial_engine::{
-    DebounceConfig, Detection, FrameSize, PixelBox, TableConfigSet, ViewSignature,
+    Anchor, DebounceConfig, Detection, FrameSize, PixelBox, TableConfigSet, ViewSignature,
 };
 
 use crate::error::EngineError;
@@ -89,6 +89,20 @@ fn resolve_intra_threads(requested: u32) -> usize {
         ai_engine::detector::default_intra_threads()
     } else {
         usize::try_from(requested.clamp(1, MAX_INTRA_THREADS)).unwrap_or(1)
+    }
+}
+
+/// Parse the optional anchor name, rejecting typos instead of pretending they
+/// meant the centre. The error names the field and the accepted values so an
+/// operator can fix a preset without reading Rust source.
+fn resolve_anchor(value: Option<&str>) -> Result<Anchor, EngineError> {
+    match value {
+        None => Ok(Anchor::default()),
+        Some(name) => Anchor::parse(name).ok_or_else(|| EngineError::Config {
+            reason: format!(
+                "anchor must be one of center, bottom_center, foot_with_fallback; got {name:?}"
+            ),
+        }),
     }
 }
 
@@ -471,6 +485,7 @@ impl Engine {
         // configuration problem, not a missing library, and the app must be
         // able to tell those apart (Q-05).
         let detector_config = resolve_detector_config(&config)?;
+        let anchor = resolve_anchor(config.anchor.as_deref())?;
 
         ai_engine::configure_library_path(&config.onnx_runtime_path)?;
 
@@ -498,6 +513,7 @@ impl Engine {
             state.begin_session(now);
             state.camera_id = config.camera_id.clone();
             state.model_ready = true;
+            state.anchor = anchor;
             state.inference_interval = Duration::from_secs_f64(1.0 / inference_fps);
             state.install_tables(&config.tables_json, debounce, Duration::ZERO)?;
             self.shared.counters.reset();
@@ -1040,6 +1056,7 @@ mod tests {
             iou_threshold: None,
             min_box_px: None,
             input_size: None,
+            anchor: None,
         }
     }
 
@@ -1479,6 +1496,43 @@ mod tests {
             }
         );
         assert_eq!(engine.stop(), Ok(()));
+    }
+
+    #[test]
+    fn unknown_anchor_name_is_a_config_error() {
+        let engine = Engine::new();
+        let error = engine
+            .start(EngineConfig {
+                anchor: Some("feet".to_string()),
+                ..config("model.onnx", ONE_TABLE)
+            })
+            .unwrap_err();
+        let EngineError::Config { reason } = error else {
+            panic!("an unknown anchor must be EngineError::Config, got {error:?}");
+        };
+        assert!(
+            reason.contains("anchor"),
+            "the reason must name the field, got: {reason}"
+        );
+        assert_eq!(
+            engine.push_frame(1, 1, vec![0; 3]).unwrap_err(),
+            EngineError::NotRunning,
+            "a rejected anchor must leave the engine stopped"
+        );
+    }
+
+    #[test]
+    fn a_known_anchor_name_is_accepted() {
+        assert_eq!(resolve_anchor(None), Ok(Anchor::Center));
+        assert_eq!(resolve_anchor(Some("center")), Ok(Anchor::Center));
+        assert_eq!(
+            resolve_anchor(Some("bottom_center")),
+            Ok(Anchor::BottomCenter)
+        );
+        assert_eq!(
+            resolve_anchor(Some("foot_with_fallback")),
+            Ok(Anchor::FootWithFallback)
+        );
     }
 
     #[test]

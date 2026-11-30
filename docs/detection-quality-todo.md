@@ -287,6 +287,15 @@ melebihi tinggi meja, dan titik tengahnya jatuh **di atas** poligon meja.
 `bottom_anchor_uses_center_when_box_is_cut_by_frame_edge`,
 `unknown_anchor_name_is_a_config_error`.
 
+**Status 2026-11-30 (host).** Langkah 1-4 sudah ada di kode: `spatial-engine::anchor`
+(`center`/`bottom_center`/`foot_with_fallback`), field `anchor` pada `EngineConfig`
+(nama tak dikenal -> `EngineError::Config`), `bbox_clipped` pada `DetectionBox`, dan
+mode perbandingan `CCTV_QUALITY_TABLES` di harness Q-03. Test penjaga hijau
+(`seated_person_counts_only_when_anchor_is_bottom` di `spatial-engine`,
+`bottom_anchor_uses_center_when_box_is_cut_by_frame_edge` lewat
+`a_person_cut_by_the_bottom_edge_is_flagged_as_a_fallback`,
+`unknown_anchor_name_is_a_config_error`). Default **belum** berubah: tabel bukti di
+bawah masih kosong.
 **Bukti selesai.** Tabel perbandingan tiga anchor pada satu rekaman 10 menit
 (tanggal, jumlah frame, hitungan per meja) di `docs/status.md`, baru default boleh
 berubah. **Belum diverifikasi** sampai tabel itu ada.

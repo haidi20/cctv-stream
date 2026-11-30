@@ -208,6 +208,14 @@ pub struct DetectionBox {
     /// normalised centroid of the box, exactly like
     /// `spatial_engine::multi_table` does for table assignment (Q-13).
     pub in_region: bool,
+    /// True when the configured anchor had to fall back to the box centre
+    /// because the person's feet are cut off by the bottom frame edge.
+    ///
+    /// Only `foot_with_fallback` can set this. The count for that person is
+    /// then a guess, so the overlay may show it as less certain instead of
+    /// pretending the feet were seen (Q-04).
+    #[uniffi(default = false)]
+    pub bbox_clipped: bool,
 }
 
 /// Event delivered to every subscribed listener, in order.
@@ -386,4 +394,17 @@ pub struct EngineConfig {
     /// compiling and gets `None`, so adding the knob cannot break an app build.
     #[uniffi(default = None)]
     pub input_size: Option<u32>,
+    /// Which point of a person box decides the table they occupy.
+    ///
+    /// `None` keeps the box centre, the behaviour every existing map was
+    /// calibrated with. Accepted values are `center`, `bottom_center`, and
+    /// `foot_with_fallback`; anything else is [`EngineError::Config`] naming
+    /// this field rather than a silent fall back to the centre.
+    ///
+    /// This is a session setting, not part of `tables_json`, so a map keeps
+    /// counting the same way until the caller opts into an experiment. Q-04 in
+    /// `docs/detection-quality-todo.md` requires a three-anchor comparison on a
+    /// real recording before the default may change.
+    #[uniffi(default = None)]
+    pub anchor: Option<String>,
 }
