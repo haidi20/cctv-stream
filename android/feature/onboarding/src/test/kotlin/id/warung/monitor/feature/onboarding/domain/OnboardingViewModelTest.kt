@@ -10,6 +10,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -202,6 +203,38 @@ class OnboardingViewModelTest {
         assertEquals(VERSION_CODE, saved.versionCode)
         assertEquals(DeviceProfile.Full, saved.profile)
         assertEquals(1_000L, saved.checkedAtMillis)
+    }
+
+    @Test
+    fun the_warm_up_p95_is_persisted_so_the_next_session_can_use_it() = runTest(dispatcher) {
+        val store = InMemoryOnboardingStore()
+        val model = model(warmUp = WarmUpResult.Passed(elapsedMs = 420, p95Ms = 296), store = store)
+        testScheduler.runCurrent()
+
+        model.runCheck()
+        testScheduler.runCurrent()
+
+        assertEquals(296L, store.saved.single().p95InferenceMs)
+    }
+
+    @Test
+    fun a_warm_up_without_a_sample_persists_no_latency() = runTest(dispatcher) {
+        val store = InMemoryOnboardingStore(
+            OnboardingRecord(
+                versionCode = VERSION_CODE - 1,
+                profile = DeviceProfile.Full,
+                engineReady = true,
+                checkedAtMillis = 1L,
+                p95InferenceMs = 640L,
+            ),
+        )
+        val model = model(warmUp = WarmUpResult.Passed(elapsedMs = 90, p95Ms = null), store = store)
+        testScheduler.runCurrent()
+
+        model.runCheck()
+        testScheduler.runCurrent()
+
+        assertNull(store.saved.single().p95InferenceMs)
     }
 
     @Test

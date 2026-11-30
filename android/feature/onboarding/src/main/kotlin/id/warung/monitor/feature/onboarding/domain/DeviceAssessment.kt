@@ -146,6 +146,11 @@ object DeviceAssessment {
                 WarmUpResult.Skipped -> "; warm-up dilewati"
             }
             append(warmUpDetail)
+            // The p95 is the number the next session tunes against; showing it
+            // makes a rate decision explainable instead of a silent guess.
+            (warmUp as? WarmUpResult.Passed)?.p95Ms?.let { p95 ->
+                append("; p95 inferensi $p95 ms")
+            }
         }
         return when {
             platformBlocked -> row(

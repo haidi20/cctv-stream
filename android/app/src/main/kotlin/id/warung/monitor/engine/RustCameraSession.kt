@@ -186,8 +186,13 @@ class RustCameraSession @Inject constructor(
         // fits a frame slot on this phone. A missing row (first install) or a
         // missing p95 (no frame was sampled) keeps the profile rate.
         val stored = runCatching { deviceSettings.load() }.getOrNull()
+        val warmUpP95 = runCatching { onboarding.load()?.p95InferenceMs }.getOrNull()
+        // A real recorded camera measurement is newer evidence than the
+        // one-off warm-up; the warm-up only fills the gap before the first
+        // camera closes (`docs/mvp-priority.md` K-P0-5).
+        val measuredP95 = stored?.p95InferenceMs ?: warmUpP95?.takeIf { it > 0L }
         val tuning = EngineTuning.of(
-            p95Ms = stored?.p95InferenceMs,
+            p95Ms = measuredP95,
             requestedFps = fps,
             requestedThreads = stored?.tuning?.intraThreads ?: EngineStartPlanner.INTRA_THREADS,
         )

@@ -15,7 +15,10 @@ object DeviceErrorCode {
 
 /** Result of loading the model and running one synthetic frame. */
 sealed interface WarmUpResult {
-    data class Passed(val elapsedMs: Long) : WarmUpResult
+    data class Passed(
+        val elapsedMs: Long,
+        val p95Ms: Long? = null,
+    ) : WarmUpResult
 
     data class Failed(
         val code: String,

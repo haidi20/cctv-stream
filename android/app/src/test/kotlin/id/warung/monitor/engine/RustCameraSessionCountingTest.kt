@@ -136,6 +136,7 @@ class RustCameraSessionCountingTest {
         paths: EngineAssetPaths = paths(),
         ramMb: Long? = 8_000L,
         detection: DetectionSettings = FixedDetection(),
+        onboarding: OnboardingStore = NoOnboarding,
     ): RustCameraSession {
         val provider = EngineProvider()
         provider.loaderForTest = { engine }
@@ -145,7 +146,7 @@ class RustCameraSessionCountingTest {
             tables = tables,
             assets = paths,
             planner = EngineStartPlanner(),
-            onboarding = NoOnboarding,
+            onboarding = onboarding,
             budget = InferenceBudget(),
             loadSource = FixedLoad(ramMb),
             deviceSettings = NoSettings,
@@ -302,5 +303,81 @@ class RustCameraSessionCountingTest {
         subject.close()
 
         assertEquals(CountingState.Unknown, subject.counting.value)
+    }
+
+    @Test
+    fun the_warm_up_p95_lowers_the_rate_before_the_first_session_starts() = runTest {
+        val engine = FakeEngine()
+        val repo = InMemoryTableConfigRepository()
+        repo.save(cameraId.value, tables())
+        val onboarding = object : OnboardingStore {
+            override suspend fun load() = OnboardingRecord(
+                versionCode = 1L,
+                profile = DeviceProfile.Full,
+                engineReady = true,
+                checkedAtMillis = 1L,
+                p95InferenceMs = 450L,
+            )
+
+            override suspend fun save(record: OnboardingRecord) = Unit
+        }
+
+        session(engine, tables = repo, onboarding = onboarding).open(cameraId)
+
+        assertEquals(
+            "450 ms needs a 1.5 FPS slot: the onboarding sample must reach the planner",
+            1.5,
+            engine.lastConfig!!.inferenceFps,
+            0.0,
+        )
+    }
+
+    @Test
+    fun a_recorded_session_p95_still_wins_over_an_older_warm_up_sample() = runTest {
+        val engine = FakeEngine()
+        val repo = InMemoryTableConfigRepository()
+        repo.save(cameraId.value, tables())
+        val warmUp = object : OnboardingStore {
+            override suspend fun load() = OnboardingRecord(
+                versionCode = 1L,
+                profile = DeviceProfile.Full,
+                engineReady = true,
+                checkedAtMillis = 1L,
+                p95InferenceMs = 296L,
+            )
+
+            override suspend fun save(record: OnboardingRecord) = Unit
+        }
+        val settings = object : DeviceSettingsStore {
+            override suspend fun load() = StoredDeviceSettings(
+                tuning = EngineTuning.Default,
+                p95InferenceMs = 900L,
+            )
+
+            override suspend fun save(settings: StoredDeviceSettings) = Unit
+        }
+        val provider = EngineProvider()
+        provider.loaderForTest = { engine }
+        val subject = RustCameraSession(
+            engineProvider = provider,
+            cameras = InMemoryCameraRepository(listOf(camera())),
+            tables = repo,
+            assets = paths(),
+            planner = EngineStartPlanner(),
+            onboarding = warmUp,
+            budget = InferenceBudget(),
+            loadSource = FixedLoad(8_000L),
+            deviceSettings = settings,
+            detectionSettings = FixedDetection(),
+        )
+
+        subject.open(cameraId)
+
+        assertEquals(
+            "a real camera measurement is newer evidence than warm-up",
+            1.0,
+            engine.lastConfig!!.inferenceFps,
+            0.0,
+        )
     }
 }

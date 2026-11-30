@@ -46,6 +46,28 @@ class DeviceAssessmentTest {
     }
 
     @Test
+    fun the_measured_p95_is_visible_in_the_technical_line() {
+        val report = DeviceAssessment.assess(
+            capability(),
+            WarmUpResult.Passed(elapsedMs = 1_400, p95Ms = 296),
+        )
+
+        val technical = row(report, DeviceCheckId.Engine).technical
+        assertTrue(
+            "the number a later session tunes against must be inspectable, got: $technical",
+            technical?.contains("p95 inferensi 296 ms") == true,
+        )
+    }
+
+    @Test
+    fun a_warm_up_without_a_sample_adds_no_latency_claim() {
+        val report = DeviceAssessment.assess(capability(), WarmUpResult.Passed(elapsedMs = 120))
+
+        val technical = row(report, DeviceCheckId.Engine).technical
+        assertFalse("no sample means no p95 sentence", technical?.contains("p95") == true)
+    }
+
+    @Test
     fun four_gigabyte_device_on_android_11_gets_balanced_not_full() {
         val report = DeviceAssessment.assess(
             capability(apiLevel = 30, ramTotalMb = 4_096),

@@ -70,4 +70,33 @@ class DataStoreOnboardingStoreTest {
         assertEquals(2L, store.load()?.versionCode)
         assertEquals(DeviceProfile.Lite, store.load()?.profile)
     }
+
+    @Test
+    fun a_measured_p95_round_trips_with_the_record() = runTest {
+        val store = DataStoreOnboardingStore(dataStore("p95"))
+        store.save(
+            OnboardingRecord(
+                versionCode = 42,
+                profile = DeviceProfile.Balanced,
+                engineReady = true,
+                checkedAtMillis = 99L,
+                p95InferenceMs = 296L,
+            ),
+        )
+
+        assertEquals(296L, store.load()?.p95InferenceMs)
+    }
+
+    @Test
+    fun a_record_saved_without_a_p95_does_not_inherit_an_older_measurement() = runTest {
+        val store = DataStoreOnboardingStore(dataStore("p95-cleared"))
+        store.save(OnboardingRecord(1, DeviceProfile.Full, true, 1L, p95InferenceMs = 640L))
+
+        store.save(OnboardingRecord(2, DeviceProfile.Full, true, 2L, p95InferenceMs = null))
+
+        assertNull(
+            "a new check that sampled nothing must not keep a stale latency",
+            store.load()?.p95InferenceMs,
+        )
+    }
 }

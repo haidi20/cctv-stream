@@ -60,7 +60,7 @@ class OnboardingViewModel @Inject constructor(
         checking = true
         _state.value = OnboardingState.Checking
         viewModelScope.launch {
-            val report = try {
+            val evaluation = try {
                 evaluate()
             } catch (error: CancellationException) {
                 checking = false
@@ -71,11 +71,12 @@ class OnboardingViewModel @Inject constructor(
                 return@launch
             }
             checking = false
-            persist(report)
+            persist(evaluation.report, evaluation.warmUp)
             _state.value = when {
-                report.profile == DeviceProfile.Blocked -> OnboardingState.Blocked(report)
-                report.hasWarning -> OnboardingState.Ready(report)
-                else -> OnboardingState.Approved(report.profile)
+                evaluation.report.profile == DeviceProfile.Blocked ->
+                    OnboardingState.Blocked(evaluation.report)
+                evaluation.report.hasWarning -> OnboardingState.Ready(evaluation.report)
+                else -> OnboardingState.Approved(evaluation.report.profile)
             }
         }
     }
@@ -97,7 +98,10 @@ class OnboardingViewModel @Inject constructor(
         }
     }
 
-    private suspend fun evaluate(): DeviceReport {
+    /** The report plus the raw warm-up, whose p95 the store keeps for later. */
+    private data class Evaluation(val report: DeviceReport, val warmUp: WarmUpResult)
+
+    private suspend fun evaluate(): Evaluation {
         val capability = source.read()
         val warmUpResult = if (
             capability.apiLevel >= DeviceAssessment.MIN_API &&
@@ -109,10 +113,10 @@ class OnboardingViewModel @Inject constructor(
         } else {
             WarmUpResult.Skipped
         }
-        return DeviceAssessment.assess(capability, warmUpResult)
+        return Evaluation(DeviceAssessment.assess(capability, warmUpResult), warmUpResult)
     }
 
-    private suspend fun persist(report: DeviceReport) {
+    private suspend fun persist(report: DeviceReport, warmUp: WarmUpResult) {
         runCatching {
             store.save(
                 OnboardingRecord(
@@ -120,6 +124,7 @@ class OnboardingViewModel @Inject constructor(
                     profile = report.profile,
                     engineReady = report.engineReady,
                     checkedAtMillis = clock.nowMillis(),
+                    p95InferenceMs = (warmUp as? WarmUpResult.Passed)?.p95Ms,
                 ),
             )
         }

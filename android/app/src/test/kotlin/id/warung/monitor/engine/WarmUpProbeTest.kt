@@ -21,8 +21,8 @@ class WarmUpProbeTest {
         assertTrue(decoded is TableConfigDecodeResult.Success)
         val set = (decoded as TableConfigDecodeResult.Success).config
         assertEquals(1, set.tables.size)
-        assertEquals(64, set.frame.width)
-        assertEquals(64, set.frame.height)
+        assertEquals(WarmUpProbe.FRAME_WIDTH, set.frame.width)
+        assertEquals(WarmUpProbe.FRAME_HEIGHT, set.frame.height)
     }
 
     @Test
@@ -56,5 +56,34 @@ class WarmUpProbeTest {
             DeviceErrorCode.ONNX_INIT,
             WarmUpProbe.modelErrorCode("failed to create session"),
         )
+    }
+
+    @Test
+    fun the_probe_frame_matches_the_declared_geometry() {
+        assertEquals(
+            WarmUpProbe.FRAME_WIDTH * WarmUpProbe.FRAME_HEIGHT * 3,
+            WarmUpProbe.rgbFrame().size,
+        )
+    }
+
+    @Test
+    fun the_probe_rate_keeps_every_sample_due() {
+        val slotMs = 1_000.0 / WarmUpProbe.WARMUP_INFERENCE_FPS
+
+        assertTrue(
+            "a gap shorter than the slot would be dropped by the Rust sampler",
+            WarmUpProbe.SAMPLE_GAP_MS >= slotMs,
+        )
+    }
+
+    @Test
+    fun an_unsampled_health_reports_no_latency() {
+        assertEquals(null, WarmUpProbe.measuredP95(framesSampled = 0uL, p95Ms = 0uL))
+        assertEquals(null, WarmUpProbe.measuredP95(framesSampled = 6uL, p95Ms = 0uL))
+    }
+
+    @Test
+    fun a_sampled_health_reports_its_p95_in_milliseconds() {
+        assertEquals(296L, WarmUpProbe.measuredP95(framesSampled = 6uL, p95Ms = 296uL))
     }
 }

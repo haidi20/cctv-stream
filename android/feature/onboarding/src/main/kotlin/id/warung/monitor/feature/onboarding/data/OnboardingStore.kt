@@ -17,6 +17,8 @@ data class OnboardingRecord(
     val profile: DeviceProfile,
     val engineReady: Boolean,
     val checkedAtMillis: Long,
+    /** p95 inference latency measured during warm-up, in ms; null if not sampled. */
+    val p95InferenceMs: Long? = null,
 )
 
 /**
@@ -46,6 +48,7 @@ class DataStoreOnboardingStore(
             profile = profile,
             engineReady = prefs[KEY_ENGINE_READY] == true,
             checkedAtMillis = prefs[KEY_CHECKED_AT] ?: 0L,
+            p95InferenceMs = prefs[KEY_P95_INFERENCE_MS],
         )
     }
 
@@ -55,6 +58,11 @@ class DataStoreOnboardingStore(
             prefs[KEY_PROFILE] = record.profile.name
             prefs[KEY_ENGINE_READY] = record.engineReady
             prefs[KEY_CHECKED_AT] = record.checkedAtMillis
+            if (record.p95InferenceMs == null) {
+                prefs.remove(KEY_P95_INFERENCE_MS)
+            } else {
+                prefs[KEY_P95_INFERENCE_MS] = record.p95InferenceMs
+            }
         }
     }
 
@@ -63,6 +71,7 @@ class DataStoreOnboardingStore(
         val KEY_PROFILE = stringPreferencesKey("onboarding_profile")
         val KEY_ENGINE_READY = booleanPreferencesKey("onboarding_engine_ready")
         val KEY_CHECKED_AT = longPreferencesKey("onboarding_checked_at")
+        val KEY_P95_INFERENCE_MS = longPreferencesKey("onboarding_p95_inference_ms")
     }
 }
 

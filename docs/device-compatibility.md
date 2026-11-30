@@ -94,9 +94,16 @@ Warm-up minimal:
 
 1. Muat model dari path yang sudah diverifikasi checksum.
 2. Buat sesi ONNX dengan konfigurasi thread yang dipilih.
-3. Jalankan satu inferensi pada frame sintetis berukuran input model.
+3. Jalankan enam inferensi pada frame sintetis 640x360 (geometri yang sama
+   dengan frame pump), berjarak 150 ms, supaya p95 benar-benar mengukur satu
+   slot dan bukan waktu muat model. Ukuran 64x64 lama melewatkan hampir semua
+   biaya preprocessing.
 4. Lepas sesi dan buffer sementara.
-5. Kembalikan `model_ready`, `warmup_ms`, dan `peak_memory_mb`.
+5. Kembalikan `model_ready`, `warmup_ms`, `peak_memory_mb`, dan
+   `inference_p95_ms`. p95 itu disimpan di `OnboardingStore` dan menjadi angka
+   awal `EngineTuning.of` sebelum kamera pertama pernah ditutup
+   (`docs/mvp-priority.md` K-P0-5). Pengukuran kamera nyata tetap menang bila
+   sudah ada, karena lebih baru.
 
 Warm-up tidak boleh membuka RTSP, menyalakan foreground service, atau mengirim
 data ke server. Kegagalan warm-up adalah `unsupported`, bukan warning, karena

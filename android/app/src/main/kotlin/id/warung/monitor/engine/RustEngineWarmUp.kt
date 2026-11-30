@@ -11,12 +11,13 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Loads ONNX Runtime and the model through the existing `Engine.start`, then
- * runs one synthetic frame.
+ * runs a short burst of synthetic frames so Rust can report a real p95.
  *
  * `Engine.start` parses the table JSON and constructs the detector but never
  * opens RTSP, so this is a real warm-up without touching a camera. The engine is
@@ -57,7 +58,7 @@ class RustEngineWarmUp @Inject constructor(
                     modelPath = modelPath,
                     onnxRuntimePath = runtimePath,
                     tablesJson = WarmUpProbe.tablesJson(),
-                    inferenceFps = 1.0,
+                    inferenceFps = WarmUpProbe.WARMUP_INFERENCE_FPS,
                     debounceMs = 0uL,
                     intraThreads = EngineStartPlanner.INTRA_THREADS,
                     confidenceThreshold = null,
@@ -85,21 +86,32 @@ class RustEngineWarmUp @Inject constructor(
         }
 
         try {
-            val frame = ByteArray(WarmUpProbe.FRAME_SIZE * WarmUpProbe.FRAME_SIZE * 3)
-            val inference = withTimeoutOrNull(FRAME_TIMEOUT_MS) {
-                engine.pushFrame(
-                    width = WarmUpProbe.FRAME_SIZE.toUInt(),
-                    height = WarmUpProbe.FRAME_SIZE.toUInt(),
-                    rgb = frame,
-                )
+            val frame = WarmUpProbe.rgbFrame()
+            val pushed = withTimeoutOrNull(FRAME_TIMEOUT_MS) {
+                repeat(WarmUpProbe.SAMPLE_COUNT) { index ->
+                    if (index > 0) delay(WarmUpProbe.SAMPLE_GAP_MS)
+                    engine.pushFrame(
+                        width = WarmUpProbe.FRAME_WIDTH.toUInt(),
+                        height = WarmUpProbe.FRAME_HEIGHT.toUInt(),
+                        rgb = frame,
+                    )
+                }
+                true
             }
-            if (inference == null) {
+            if (pushed == null) {
                 WarmUpResult.Failed(
                     code = DeviceErrorCode.WARMUP_FAILED,
                     detail = "Inferensi uji melewati batas waktu",
                 )
             } else {
-                WarmUpResult.Passed(elapsedMs = SystemClock.elapsedRealtime() - startedAt)
+                val health = engine.health()
+                WarmUpResult.Passed(
+                    elapsedMs = SystemClock.elapsedRealtime() - startedAt,
+                    p95Ms = WarmUpProbe.measuredP95(
+                        framesSampled = health.framesSampled,
+                        p95Ms = health.inferenceP95Ms,
+                    ),
+                )
             }
         } catch (error: CancellationException) {
             throw error
