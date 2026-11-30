@@ -14,10 +14,16 @@ pub mod ring_buffer;
 #[cfg(feature = "rtsp")]
 pub mod rtsp_client;
 
+/// Pixel formats and Rust-side decoder scaffolding for R-P1-2 (B1: decoder in Rust).
+pub mod decode;
+pub mod format;
+
+pub use decode::{DecodedVideoFrame, RustVideoDecoder};
 pub use error::{classify_io, redact_endpoint, StreamError, StreamErrorKind};
 pub use file_source::{
     default_reconnect, DecodedFrame, FileSource, FileSourceConfig, FileSourceError, FrameDecoder,
 };
+pub use format::PixelFormat;
 pub use frame::Frame;
 pub use frame_sampler::{FrameSampler, SamplerError, MAX_RECOMMENDED_FPS, MIN_RECOMMENDED_FPS};
 pub use metrics::StreamMetrics;
