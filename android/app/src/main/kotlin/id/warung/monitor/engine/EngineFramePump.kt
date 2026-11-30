@@ -96,6 +96,21 @@ class EngineFramePump(
     private val failureMutex = Mutex()
     private val _state = MutableStateFlow(EngineFramePumpState())
     val state: StateFlow<EngineFramePumpState> = _state.asStateFlow()
+    private var lastSentFps: Double? = null
+
+    /**
+     * Replaces the native engine for host tests.
+     *
+     * `EngineProvider.engineOrNull()` can only hand back the generated UniFFI
+     * class, which cannot exist in the JVM. A fake engine through this seam
+     * lets the loop test prove the full path - cadence decision, setter call,
+     * published state - instead of testing `syncFpsToEngine` in isolation.
+     */
+    private var engineOverrideForTest: id.warung.monitor.core.EngineInterface? = null
+
+    internal fun useEngineForTest(engine: id.warung.monitor.core.EngineInterface): EngineFramePump = apply {
+        engineOverrideForTest = engine
+    }
 
     /** Records one frame that could not be captured or delivered to Rust. */
     internal suspend fun noteFrameDeliveryFailure(error: Throwable) {
@@ -136,20 +151,27 @@ class EngineFramePump(
         // Owned by this loop and only touched on Main, so one bitmap serves the
         // whole session instead of a fresh ~0.9 MB allocation every tick.
         var buffer: Bitmap? = null
+        lastSentFps = null
         while (currentCoroutineContext().isActive) {
             val started = SystemClock.elapsedRealtime()
             if (!keepRunning()) return
             // Every path inside `tick` returns promptly; the wait is applied
             // once at the loop boundary so a failed capture can never turn
             // this into a busy spin.
-            buffer = tick(cameraId, textureProvider, buffer)
+            val delayMs = tick(cameraId, textureProvider, buffer).let { result ->
+                buffer = result.bitmap
+                result.delayMs
+            }
             val work = SystemClock.elapsedRealtime() - started
-            delay(cadence.paceDelayMillis(tickDelayMillis(), work))
+            delay(cadence.paceDelayMillis(delayMs, work))
         }
     }
 
+    private data class TickResult(val bitmap: Bitmap?, val delayMs: Long)
+
     /**
-     * One capture/inference pass. Returns the bitmap the next tick may reuse.
+     * One capture/inference pass. Returns the bitmap the next tick may reuse
+     * and the delay until the next tick.
      *
      * A missing engine, a stale session, an unavailable texture, or a failed
      * copy simply ends this pass; the caller still waits for the interval.
@@ -158,32 +180,74 @@ class EngineFramePump(
         cameraId: String,
         textureProvider: () -> TextureView?,
         buffer: Bitmap?,
-    ): Bitmap? {
-        val engine = engineOffMain() ?: return buffer
-        val health = healthOffMain(engine) ?: return buffer
-        if (health.cameraId != cameraId || !health.modelReady) return buffer
-        val texture = textureProvider() ?: return buffer
-        val bitmap = try {
+    ): TickResult {
+        val engine = engineOffMain()
+        val thermalStatus = runCatching { loadSource.thermalStatus() }.getOrNull()
+        val availableRamMb = runCatching { loadSource.availableRamMb() }.getOrNull()
+        val desiredFps = cadence.effectiveFps(thermalStatus, availableRamMb, budget.requestedFps())
+        val throttledNow = cadence.isThrottled(thermalStatus, availableRamMb)
+        val delayMs = cadence.delayMillis(thermalStatus, availableRamMb, budget.requestedFps())
+        if (engine == null) {
+            publishState(throttledNow, desiredFps)
+            return TickResult(buffer, delayMs)
+        }
+        val health = healthOffMain(engine)
+        if (health == null || health.cameraId != cameraId || !health.modelReady) {
+            publishState(throttledNow, desiredFps)
+            return TickResult(buffer, delayMs)
+        }
+        syncFpsToEngine(engine, desiredFps)
+        val texture = textureProvider()
+        if (texture == null) {
+            publishState(throttledNow, desiredFps)
+            return TickResult(buffer, delayMs)
+        }
+        val captured = try {
             VideoCaptures.captureInto(texture, buffer, MAX_FRAME_WIDTH)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
             noteFrameDeliveryFailure(error)
-            null
-        } ?: return buffer
-        // `captureInto` returns the same instance while the texture size is
-        // stable, so steady-state ticks allocate nothing. A size change
-        // returns a new bitmap and lets the previous one be collected.
+            publishState(throttledNow, desiredFps)
+            return TickResult(buffer, delayMs)
+        }
+        val bitmap = captured
+        if (bitmap == null) {
+            publishState(throttledNow, desiredFps)
+            return TickResult(buffer, delayMs)
+        }
         try {
             pushFrameOffMain(engine, bitmap)
             noteFrameDeliverySuccess()
+            publishState(throttledNow, desiredFps)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
             noteFrameDeliveryFailure(error)
-            // A stop may race a tick; the next session starts cleanly.
+            publishState(throttledNow, desiredFps)
         }
-        return bitmap
+        return TickResult(bitmap, delayMs)
+    }
+
+    internal suspend fun syncFpsToEngine(
+        engine: id.warung.monitor.core.EngineInterface,
+        desiredFps: Double,
+    ) {
+        if (lastSentFps == desiredFps) return
+        withContext(inferenceDispatcher) {
+            try {
+                engine.setInferenceFps(desiredFps)
+                lastSentFps = desiredFps
+            } catch (_: Throwable) {
+                // Best effort; next tick will retry.
+            }
+        }
+    }
+
+    private fun publishState(throttledNow: Boolean, desiredFps: Double) {
+        val current = _state.value
+        if (current.throttled == throttledNow && current.lastFps == desiredFps) return
+        _state.value = current.copy(throttled = throttledNow, lastFps = desiredFps)
     }
 
     /**
@@ -194,7 +258,7 @@ class EngineFramePump(
      * when the native library is missing, exactly like the provider.
      */
     internal suspend fun engineOffMain(): id.warung.monitor.core.EngineInterface? =
-        withContext(inferenceDispatcher) { engineProvider.engineOrNull() }
+        withContext(inferenceDispatcher) { engineOverrideForTest ?: engineProvider.engineOrNull() }
 
     /**
      * One health snapshot read on the inference thread.
@@ -248,22 +312,6 @@ class EngineFramePump(
         return observed
     }
 
-    private fun tickDelayMillis(): Long {
-        val thermalStatus = runCatching { loadSource.thermalStatus() }.getOrNull()
-        val availableRamMb = runCatching { loadSource.availableRamMb() }.getOrNull()
-        // Report the deliberate half-rate decision instead of leaving the
-        // operator to guess why `frames_in` fell while the phone was hot.
-        val throttled = cadence.isThrottled(thermalStatus, availableRamMb)
-        if (_state.value.throttled != throttled) {
-            _state.value = _state.value.copy(throttled = throttled)
-        }
-        return cadence.delayMillis(
-            thermalStatus = thermalStatus,
-            availableRamMb = availableRamMb,
-            requestedFps = budget.requestedFps(),
-        )
-    }
-
     companion object {
         const val INTERVAL_MS: Long = InferenceCadence.NORMAL_DELAY_MS
         const val MAX_FRAME_WIDTH: Int = 640
@@ -304,6 +352,8 @@ data class EngineFramePumpState(
      * lower rate, not a leak.
      */
     val throttled: Boolean = false,
+    /** Last effective FPS reported to Rust. */
+    val lastFps: Double? = null,
 )
 
 /**

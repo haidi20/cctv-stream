@@ -273,12 +273,15 @@ class EngineFramePumpTest {
 
     @Test
     fun a_hot_phone_is_reported_as_a_throttled_pump() = runTest {
+        val engine = RecordingEngine(health = healthy("cam-1"))
         val pump = EngineFramePump(
             engineProvider = id.warung.monitor.di.EngineProvider(),
             cadence = InferenceCadence(),
             loadSource = HotPhone,
             budget = InferenceBudget(),
-        ).useDispatcherForTest(UnconfinedTestDispatcher(testScheduler))
+        )
+            .useDispatcherForTest(UnconfinedTestDispatcher(testScheduler))
+            .useEngineForTest(engine)
         var ticks = 0
         val job = launch {
             pump.run(
@@ -295,6 +298,51 @@ class EngineFramePumpTest {
         assertTrue(
             "SEVERE heat halves the cadence, and the state must say so",
             pump.state.value.throttled,
+        )
+        job.cancel()
+        assertEquals(
+            "Rust must sample at the same half rate the pump captures at",
+            listOf(1.0),
+            engine.inferenceFpsCalls,
+        )
+        assertEquals(
+            "the published rate must match the setter",
+            1.0,
+            pump.state.value.lastFps ?: -1.0,
+            1e-9,
+        )
+    }
+
+    @Test
+    fun a_cool_phone_keeps_the_requested_rate_and_does_not_resend_it() = runTest {
+        val engine = RecordingEngine(health = healthy("cam-1"))
+        val pump = EngineFramePump(
+            engineProvider = id.warung.monitor.di.EngineProvider(),
+            cadence = InferenceCadence(),
+            loadSource = CoolPhone,
+            budget = InferenceBudget(),
+        )
+            .useDispatcherForTest(UnconfinedTestDispatcher(testScheduler))
+            .useEngineForTest(engine)
+        var ticks = 0
+        val job = launch {
+            pump.run(
+                cameraId = "cam-1",
+                textureProvider = { null },
+                keepRunning = {
+                    ticks += 1
+                    ticks <= 2
+                },
+            )
+        }
+        runCurrent()
+        advanceTimeBy(EngineFramePump.INTERVAL_MS + 1)
+        runCurrent()
+
+        assertEquals(
+            "an unchanged rate is sent once, not every tick",
+            listOf(2.0),
+            engine.inferenceFpsCalls,
         )
         job.cancel()
     }
@@ -385,6 +433,7 @@ class EngineFramePumpTest {
         var width = 0u
         var height = 0u
         var payloadSize = 0
+        val inferenceFpsCalls = mutableListOf<Double>()
 
         override fun clearListeners() = Unit
 
@@ -411,6 +460,10 @@ class EngineFramePumpTest {
         }
 
         override fun reportStreamError(status: StreamStatus) = Unit
+
+        override fun setInferenceFps(inferenceFps: Double) {
+            inferenceFpsCalls += inferenceFps
+        }
 
         override fun setTables(tablesJson: String) = Unit
 

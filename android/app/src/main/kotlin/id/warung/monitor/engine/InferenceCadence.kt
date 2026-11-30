@@ -33,10 +33,26 @@ class InferenceCadence @Inject constructor() {
         thermalStatus: Int?,
         availableRamMb: Long?,
         requestedFps: Double = NORMAL_FPS,
-    ): Long {
+    ): Long = millisPerFrame(effectiveFps(thermalStatus, availableRamMb, requestedFps))
+
+    /**
+     * The inference rate that matches [delayMillis] for the same readings.
+     *
+     * Rust owns the sampler, so this is the value Kotlin must publish through
+     * `Engine.setInferenceFps` when the pump changes pace. Keeping the two on
+     * one helper prevents a half-rate capture loop from leaving the detector
+     * at full rate (or the reverse), which used to make the resource report
+     * disagree with the actual analysis FPS.
+     */
+    fun effectiveFps(
+        thermalStatus: Int?,
+        availableRamMb: Long?,
+        requestedFps: Double = NORMAL_FPS,
+    ): Double {
         val throttled = isThrottled(thermalStatus, availableRamMb)
-        val rate = if (throttled) requestedFps / 2 else requestedFps
-        return millisPerFrame(rate)
+        val rate = if (throttled) requestedFps / 2.0 else requestedFps
+        if (!rate.isFinite()) return MIN_FPS
+        return rate.coerceIn(MIN_FPS, MAX_FPS)
     }
 
     /**
