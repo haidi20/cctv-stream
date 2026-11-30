@@ -153,6 +153,33 @@ class RetentionViewModelTest {
     }
 
     @Test
+    fun low_free_storage_from_the_history_store_reaches_the_state() = runTest {
+        val history = FakeHistoryStore(
+            stats = LocalHistoryStats(
+                rows = 12,
+                databaseBytes = 4_096L,
+                freeStorageBytes = 20L * 1024L * 1024L,
+            ),
+        )
+        val viewModel = RetentionViewModel(FakeRetentionSettings(), history)
+
+        advanceUntilIdle()
+
+        val state = viewModel.state.value
+        assertEquals(20L * 1024L * 1024L, state.freeStorageBytes)
+        assertTrue(state.showsLowStorageWarning)
+    }
+
+    @Test
+    fun enough_free_storage_leaves_the_warning_off() = runTest {
+        val viewModel = RetentionViewModel(FakeRetentionSettings(), FakeHistoryStore())
+
+        advanceUntilIdle()
+
+        assertFalse(viewModel.state.value.showsLowStorageWarning)
+    }
+
+    @Test
     fun an_unreadable_window_still_opens_the_screen() = runTest {
         val viewModel = RetentionViewModel(
             FakeRetentionSettings(failReads = true),

@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -93,6 +94,10 @@ fun RetentionScreen(
                 }
 
                 HistoryCard(state)
+
+                if (state.showsLowStorageWarning) {
+                    LowStorageWarning()
+                }
 
                 Text("Masa simpan riwayat", style = MaterialTheme.typography.titleSmall)
                 Text(
@@ -201,6 +206,27 @@ private fun RetentionOption(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun LowStorageWarning() {
+    Card(
+        modifier = Modifier.fillMaxWidth().testTag("retention-low-storage"),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.errorContainer,
+            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        ),
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text("Riwayat lokal dijeda", style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "Riwayat lokal berhenti ditulis sampai ruang bebas di atas 50 MB. " +
+                    "Antrean dan analisa kamera tetap berjalan.",
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
     }
 }

@@ -125,6 +125,16 @@ class RoomTableHistoryTest {
     }
 
     @Test
+    fun stats_report_the_free_space_that_gates_history_writes() = runTest {
+        freeStorageBytes = 20L * 1024L * 1024L
+        history.record("meja-1", SyncTableStatus.AVAILABLE, eventAtMillis = 1L)
+
+        val stats = history.stats()
+
+        assertEquals(20L * 1024L * 1024L, stats.freeStorageBytes)
+    }
+
+    @Test
     fun stats_report_committed_rows_and_the_database_size() = runTest {
         databaseBytes = 4096L
         history.record("meja-1", SyncTableStatus.AVAILABLE, eventAtMillis = 1L)

@@ -180,12 +180,13 @@ itu diterima dan diimplementasikan, jangan menulis "single connection" sebagai f
   baris), dan dilaporkan layar "Penyimpanan & Riwayat" di `feature:settings`. Bukti:
   `TableLogDaoTest` 6 test, `MonitorDatabaseMigrationTest` 6 (termasuk 5->6),
   `RoomTableHistoryTest` 7, `HistoryPrunerTest` 3, `OutboxSyncAdapterTest` 4,
-  `DataStoreRetentionSettingsTest` 3, `RetentionViewModelTest` 7, `RetentionScreenTest` 6,
+  `DataStoreRetentionSettingsTest` 3, `RetentionViewModelTest` 9, `RetentionScreenTest` 8,
   `StorageSizeTest` 4, `RetentionPolicyTest` 4, dan 2 test baru di `TableEventRecorderTest`
   (log menerima transisi; log gagal tidak membatalkan outbox). Guard "storage
   < 50 MB berhenti menulis log" sudah ada di `RoomTableHistory` lewat seam `FreeStorage` (`StatFs`
-  di `SyncModule`), dengan 2 test: tulis berhenti < 50 MB dan pulih pada >= 50 MB. Belum
-  ada: verifikasi prune di perangkat dan banner peringatan storage di UI.
+  di `SyncModule`), dengan 2 test: tulis berhenti < 50 MB dan pulih pada >= 50 MB. Layar retensi
+  menampilkan banner `retention-low-storage` pada ambang yang sama (2 test). Belum ada:
+  verifikasi prune di perangkat.
 - Gate gabungan 2026-11-26 lewat wrapper `gradle-run` lulus: 555 test dari 83 `TEST-*.xml`
   hijau (`app` 130, `core:database` 32, `core:model` 63, `core:network` 43, `core:sync` 14,
   `core:ui` 12, `feature:auth` 36, `feature:cameras` 37, `feature:home` 66,

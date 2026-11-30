@@ -56,6 +56,7 @@ class RetentionViewModel @Inject constructor(
                         rows = stats?.rows ?: it.rows,
                         databaseBytes = stats?.databaseBytes ?: it.databaseBytes,
                         rowLimit = stats?.rowLimit ?: it.rowLimit,
+                        freeStorageBytes = stats?.freeStorageBytes ?: it.freeStorageBytes,
                         message = "Masa simpan diatur ke ${current.window.days} hari",
                     )
                 }
@@ -86,6 +87,7 @@ class RetentionViewModel @Inject constructor(
                     rows = stats?.rows ?: it.rows,
                     databaseBytes = stats?.databaseBytes ?: it.databaseBytes,
                     rowLimit = stats?.rowLimit ?: it.rowLimit,
+                    freeStorageBytes = stats?.freeStorageBytes ?: it.freeStorageBytes,
                 )
             }
         } catch (error: CancellationException) {

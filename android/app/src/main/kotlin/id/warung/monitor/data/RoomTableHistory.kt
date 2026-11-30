@@ -39,7 +39,7 @@ class RoomTableHistory @Inject constructor(
 ) : TableHistory, TableHistoryPruner, LocalHistoryStore {
 
     override suspend fun record(tableId: String, status: SyncTableStatus, eventAtMillis: Long) {
-        if (freeStorage.bytes() < MIN_FREE_STORAGE_BYTES) return
+        if (freeStorage.bytes() < RetentionPolicy.MIN_FREE_STORAGE_BYTES) return
         withContext(Dispatchers.IO) {
             logs.insert(
                 TableLogEntity(
@@ -65,11 +65,10 @@ class RoomTableHistory @Inject constructor(
         }
 
     override suspend fun stats(): LocalHistoryStats = withContext(Dispatchers.IO) {
-        LocalHistoryStats(rows = logs.count(), databaseBytes = databaseSize.bytes())
-    }
-
-    companion object {
-        /** Below 50 MB, history writes stop; the outbox and engine keep running. */
-        const val MIN_FREE_STORAGE_BYTES: Long = 50L * 1024L * 1024L
+        LocalHistoryStats(
+            rows = logs.count(),
+            databaseBytes = databaseSize.bytes(),
+            freeStorageBytes = freeStorage.bytes(),
+        )
     }
 }

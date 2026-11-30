@@ -19,6 +19,7 @@ data class RetentionState(
     val rows: Int = 0,
     val databaseBytes: Long = 0,
     val rowLimit: Int = RetentionPolicy.MAX_ROWS,
+    val freeStorageBytes: Long = Long.MAX_VALUE,
     val saving: Boolean = false,
     val message: String? = null,
     val error: String? = null,
@@ -29,6 +30,13 @@ data class RetentionState(
 
     /** Local history disappears sooner than the VPS copy, so it is flagged. */
     val showsShortRetentionWarning: Boolean get() = window == RetentionWindow.THREE_DAYS
+
+    /**
+     * History writes pause below 50 MB (`android-sync.md` section 6), so the
+     * screen must say so instead of silently showing a frozen row count.
+     */
+    val showsLowStorageWarning: Boolean
+        get() = freeStorageBytes < RetentionPolicy.MIN_FREE_STORAGE_BYTES
 
     /** The row cap is the other bound; hitting it means age pruning is behind. */
     val atRowLimit: Boolean get() = rows >= rowLimit

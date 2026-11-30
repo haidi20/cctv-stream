@@ -105,6 +105,38 @@ class RetentionScreenTest {
     }
 
     @Test
+    fun low_free_storage_warns_that_history_writes_paused() {
+        render(
+            RetentionState(
+                loading = false,
+                rows = 12,
+                databaseBytes = 4_096L,
+                freeStorageBytes = 20L * 1024L * 1024L,
+            ),
+        )
+
+        composeRule.onNodeWithTag("retention-low-storage").assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "Riwayat lokal berhenti ditulis sampai ruang bebas di atas 50 MB. " +
+                "Antrean dan analisa kamera tetap berjalan.",
+        ).assertIsDisplayed()
+    }
+
+    @Test
+    fun enough_free_storage_shows_no_warning() {
+        render(
+            RetentionState(
+                loading = false,
+                rows = 12,
+                databaseBytes = 4_096L,
+                freeStorageBytes = 500L * 1024L * 1024L,
+            ),
+        )
+
+        composeRule.onNodeWithTag("retention-low-storage").assertDoesNotExist()
+    }
+
+    @Test
     fun reaching_the_row_limit_is_reported_instead_of_hidden() {
         render(
             RetentionState(
