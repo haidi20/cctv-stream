@@ -36,6 +36,7 @@ import id.warung.monitor.data.RustStreamFailureReporter
 import id.warung.monitor.engine.AndroidDeviceLoadSource
 import id.warung.monitor.engine.DeviceLoadSource
 import id.warung.monitor.engine.EngineStartPlanner
+import id.warung.monitor.engine.InferenceCadence
 import id.warung.monitor.engine.Media3CameraPreview
 import id.warung.monitor.engine.RustCameraSession
 import id.warung.monitor.engine.RustTableConfigSink
@@ -47,6 +48,7 @@ import id.warung.monitor.feature.cameras.session.CameraSession
 import id.warung.monitor.feature.cameras.ui.CameraIdFactory
 import id.warung.monitor.feature.home.domain.CameraPreviewCoordinator
 import id.warung.monitor.feature.home.domain.CameraSecretReader
+import id.warung.monitor.feature.home.domain.DetectionPollThrottle
 import id.warung.monitor.feature.home.domain.EngineAnalysisSource
 import id.warung.monitor.feature.home.domain.EngineChangeSignal
 import id.warung.monitor.feature.home.domain.EngineStatusSource
@@ -236,4 +238,20 @@ object AppModule {
     @Provides
     @Singleton
     fun provideDeviceLoadSource(source: AndroidDeviceLoadSource): DeviceLoadSource = source
+
+    /**
+     * Same heat/low-RAM verdict the frame pump uses, for the box overlay poll.
+     *
+     * One source of truth: the overlay must not invent its own thresholds.
+     * A failed platform read is "not throttled" so the overlay keeps running.
+     */
+    @Provides
+    @Singleton
+    fun provideDetectionPollThrottle(
+        source: DeviceLoadSource,
+        cadence: InferenceCadence,
+    ): DetectionPollThrottle = DetectionPollThrottle {
+        runCatching { cadence.isThrottled(source.thermalStatus(), source.availableRamMb()) }
+            .getOrDefault(false)
+    }
 }

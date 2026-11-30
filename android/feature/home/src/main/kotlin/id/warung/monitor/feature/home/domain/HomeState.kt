@@ -577,16 +577,32 @@ class HomePollInterval(
      * `0` means polling is off, so a disabled interval must disable this loop
      * too - otherwise a JVM test that disables polling would still get an
      * endless one-millisecond loop on virtual time.
+     *
+     * [throttled] is the device-load verdict: a phone reporting severe heat or
+     * very little free RAM drops the boxes to [THROTTLED_DETECTIONS_MILLIS]
+     * instead of stopping the overlay (`docs/detection-quality-todo.md` Q-02).
+     * Throttling only ever slows the loop: an interval already slower than the
+     * throttle keeps its own value, and the status poll stays the upper bound.
      */
-    fun detectionMillisOrStatus(): Long = when {
-        millis <= 0L -> 0L
-        detectionsMillis <= 0L -> millis
-        else -> minOf(detectionsMillis, millis)
+    fun detectionMillisOrStatus(throttled: Boolean = false): Long {
+        if (millis <= 0L) return 0L
+        val base = if (detectionsMillis <= 0L) millis else detectionsMillis
+        val wanted = if (throttled) maxOf(base, THROTTLED_DETECTIONS_MILLIS) else base
+        return minOf(wanted, millis)
     }
 
     companion object {
         const val DEFAULT_MILLIS: Long = 1_000L
         const val DEFAULT_DETECTIONS_MILLIS: Long = 250L
+
+        /**
+         * Box cadence while the phone is hot or short on RAM.
+         *
+         * Still four times faster than the totals poll, so a walking person
+         * does not trail a table width, but light enough to give the inference
+         * thread and the GPU their cycles back.
+         */
+        const val THROTTLED_DETECTIONS_MILLIS: Long = 400L
         const val MAX_MILLIS: Long = 60_000L
     }
 }

@@ -57,6 +57,7 @@ class HomeViewModel @Inject constructor(
     private val secrets: CameraSecretReader = CameraSecretReader { null },
     private val mappingSource: TableMappingSource = TableMappingSource { emptyFlow() },
     private val frameDelivery: FrameDeliveryHealthSource = FrameDeliveryHealthSource { emptyFlow() },
+    private val detectionThrottle: DetectionPollThrottle = DetectionPollThrottle.Never,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(HomeUiState())
@@ -404,10 +405,22 @@ class HomeViewModel @Inject constructor(
         if (fast <= 0L || fast >= pollInterval.millis) return
         viewModelScope.launch {
             while (isActive) {
-                delay(fast)
+                // Read the verdict every tick: heat arrives and leaves while the
+                // stream runs, so one decision at start would pin the cadence
+                // for the whole session (`docs/detection-quality-todo.md` Q-02).
+                delay(pollInterval.detectionMillisOrStatus(throttled = isDetectionThrottled()))
                 refreshDetections()
             }
         }
+    }
+
+    /** A failing platform read must not stop the overlay. */
+    private fun isDetectionThrottled(): Boolean = try {
+        detectionThrottle.isThrottled()
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: Throwable) {
+        false
     }
 
     /**

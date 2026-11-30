@@ -36,6 +36,31 @@ class HomePollIntervalTest {
     }
 
     @Test
+    fun a_hot_device_slows_the_boxes_to_400_ms() {
+        val interval = HomePollInterval(1_000L, detectionsMillis = 250L)
+
+        assertEquals(
+            "a warm phone may keep the boxes a little older, but not the totals cadence",
+            400L,
+            interval.detectionMillisOrStatus(throttled = true),
+        )
+    }
+
+    @Test
+    fun throttling_never_speeds_up_a_cadence_that_is_already_slower() {
+        val interval = HomePollInterval(1_000L, detectionsMillis = 600L)
+
+        assertEquals(600L, interval.detectionMillisOrStatus(throttled = true))
+    }
+
+    @Test
+    fun a_throttled_cadence_still_respects_a_short_status_poll() {
+        val interval = HomePollInterval(300L, detectionsMillis = 250L)
+
+        assertEquals(300L, interval.detectionMillisOrStatus(throttled = true))
+    }
+
+    @Test
     fun an_interval_longer_than_a_minute_is_rejected() {
         assertThrows(IllegalArgumentException::class.java) {
             HomePollInterval(HomePollInterval.MAX_MILLIS + 1)
