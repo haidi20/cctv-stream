@@ -1,10 +1,11 @@
 //! Which point of a person box is tested against a table polygon.
 //!
-//! The default stays the box centre: it is the behaviour every mapped table
-//! was calibrated with, and changing it silently would move table counts on
-//! an existing installation. `BottomCenter` and `FootWithFallback` are
-//! opt-in experiments for a person whose box is taller than the table they
-//! sit at (Q-04 in `docs/detection-quality-todo.md`).
+//! The default is `FootWithFallback`: a seated person is assigned to a table by
+//! the bottom-centre of the box, because the centre is often above the table.
+//! When the box touches the bottom edge the feet are not in view, so the point
+//! falls back to the centre and `bbox_clipped` marks the count as uncertain.
+//! `Center` and `BottomCenter` remain available for comparison (Q-04 in
+//! `docs/detection-quality-todo.md`).
 
 use crate::geometry::PixelBox;
 use crate::polygon::Point;
@@ -12,12 +13,12 @@ use crate::polygon::Point;
 /// Point of a detection that decides which table it occupies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Anchor {
-    /// Middle of the box. The current and default behaviour.
-    #[default]
+    /// Middle of the box. Kept for comparison with the default.
     Center,
     /// Middle of the box's bottom edge.
     BottomCenter,
     /// Bottom edge, falling back to the centre when the feet are not in view.
+    #[default]
     FootWithFallback,
 }
 
@@ -90,11 +91,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn default_anchor_is_the_box_centre() {
-        assert_eq!(Anchor::default(), Anchor::Center);
-        let point = Anchor::default().point(PixelBox::new(0.0, 90.0, 100.0, 90.0), 640, 360);
-        assert!((point.x - 0.078_125).abs() < 1e-9);
-        assert!((point.y - 0.375).abs() < 1e-9);
+    fn default_anchor_is_foot_with_fallback_for_seated_people() {
+        assert_eq!(Anchor::default(), Anchor::FootWithFallback);
+        let standing = PixelBox::new(100.0, 20.0, 100.0, 200.0);
+        let point = Anchor::default().point(standing, 640, 360);
+        let bottom = Anchor::BottomCenter.point(standing, 640, 360);
+        assert_eq!(point, bottom);
+        assert!(!Anchor::default().uses_fallback(standing, 360));
+    }
+
+    #[test]
+    fn the_default_anchor_falls_back_to_centre_when_feet_are_not_visible() {
+        let clipped = PixelBox::new(100.0, 300.0, 100.0, 120.0);
+        let point = Anchor::default().point(clipped, 640, 360);
+        assert_eq!(point, Anchor::Center.point(clipped, 640, 360));
+        assert!(Anchor::default().uses_fallback(clipped, 360));
     }
 
     #[test]

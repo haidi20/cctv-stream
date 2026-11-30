@@ -21,6 +21,7 @@ class EngineStartPlanner(
     internal val intraThreads: UInt = INTRA_THREADS,
     internal val detectionPreset: DetectionPreset = DetectionPreset.DEFAULT,
     internal val inputSize: UInt? = null,
+    internal val anchor: String = FOOT_WITH_FALLBACK,
 ) {
 
     /**
@@ -37,6 +38,7 @@ class EngineStartPlanner(
             intraThreads = intraThreads,
             detectionPreset = detectionPreset,
             inputSize = inputSize,
+            anchor = anchor,
         )
 
     /**
@@ -53,6 +55,7 @@ class EngineStartPlanner(
             intraThreads = tuning.intraThreads,
             detectionPreset = detectionPreset,
             inputSize = inputSize,
+            anchor = anchor,
         )
 
     /**
@@ -70,6 +73,7 @@ class EngineStartPlanner(
             intraThreads = intraThreads,
             detectionPreset = preset,
             inputSize = inputSize,
+            anchor = anchor,
         )
 
     /**
@@ -88,6 +92,7 @@ class EngineStartPlanner(
             intraThreads = intraThreads,
             detectionPreset = detectionPreset,
             inputSize = size,
+            anchor = anchor,
         )
 
     fun plan(
@@ -149,11 +154,13 @@ class EngineStartPlanner(
                 iouThreshold = null,
                 minBoxPx = null,
                 inputSize = inputSize,
+                anchor = anchor,
             ),
         )
     }
 
     companion object {
+        const val FOOT_WITH_FALLBACK: String = "foot_with_fallback"
         const val DEFAULT_INFERENCE_FPS: Double = 2.0
         const val DEFAULT_DEBOUNCE_MS: ULong = 2_000uL
 

@@ -5,8 +5,10 @@
 //! testable on a host without a camera, a decoder, or Android.
 
 pub mod decode;
+pub mod decoder;
 pub mod error;
 pub mod file_source;
+pub mod format;
 pub mod frame;
 pub mod frame_sampler;
 pub mod metrics;
@@ -19,10 +21,12 @@ pub use decode::{
     validate_rgb888_frame, DecodedFrameSink, NullFrameSink, MAX_FRAME_BYTES, MAX_FRAME_HEIGHT,
     MAX_FRAME_WIDTH,
 };
+pub use decoder::{DecodedVideoFrame, RustVideoDecoder};
 pub use error::{classify_io, redact_endpoint, StreamError, StreamErrorKind};
 pub use file_source::{
     default_reconnect, DecodedFrame, FileSource, FileSourceConfig, FileSourceError, FrameDecoder,
 };
+pub use format::PixelFormat;
 pub use frame::Frame;
 pub use frame_sampler::{FrameSampler, SamplerError, MAX_RECOMMENDED_FPS, MIN_RECOMMENDED_FPS};
 pub use metrics::StreamMetrics;

@@ -120,6 +120,30 @@ class EngineStartPlannerTest {
         assertEquals(2.0, config.inferenceFps, 0.0)
         assertEquals(2_000uL, config.debounceMs)
         assertTrue(config.tablesJson.contains("\"version\""))
+        assertEquals(
+            "the seated-person anchor must reach Rust explicitly",
+            "foot_with_fallback",
+            config.anchor,
+        )
+    }
+
+    @Test
+    fun every_planner_copy_keeps_the_foot_anchor() {
+        val copies = listOf(
+            planner.withInferenceFps(1.0),
+            planner.withTuning(id.warung.monitor.engine.EngineTuning(1.0, 1u)),
+            planner.withDetectionPreset(DetectionPreset.DEFAULT),
+            planner.withInputSize(320u),
+        )
+        copies.forEach { copy ->
+            val config = (copy.plan(
+                camera = camera(),
+                stored = stored(),
+                modelPath = "/m",
+                runtimePath = "/r",
+            ) as EngineStartPlan.Ready).config
+            assertEquals("foot_with_fallback", config.anchor)
+        }
     }
 
     @Test

@@ -320,6 +320,26 @@ mod tests {
     }
 
     #[test]
+    fn the_default_engine_counts_a_seated_person_by_the_feet() {
+        // Body from y=20 to y=160: the centre (90) is above the polygon
+        // (y=144..288) while the feet (160) are inside it. A default engine
+        // must behave like the foot anchor, not like the old centre anchor.
+        let mut engine = SpatialEngine::new(
+            TableConfigSet::from_json(CONFIG).unwrap(),
+            DebounceConfig::new(Duration::ZERO),
+            Duration::ZERO,
+        );
+        assert_eq!(engine.anchor(), Anchor::FootWithFallback);
+
+        let frame = FrameSize::new(1280, 720).unwrap();
+        let person = PixelBox::new(384.0, 20.0, 0.0, 140.0);
+        let events = engine.update(&[person], frame, Duration::from_secs(2));
+
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].state.status, TableStatus::Occupied);
+    }
+
+    #[test]
     fn unreachable_camera_marks_tables_unknown() {
         let mut engine = engine();
         let frame = FrameSize::new(1280, 720).unwrap();
