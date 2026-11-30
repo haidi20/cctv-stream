@@ -1,4 +1,4 @@
-# R-P1-2 JNI Design: Decoder Bridge (B1: Decoder di Rust + Bridge ke ANativeWindow)
+﻿# R-P1-2 JNI Design: Decoder Bridge (B1: Decoder di Rust + Bridge ke ANativeWindow)
 
 **Status**: Desain awal (draft). Ditujukan untuk diimplementasikan setelah workspace Rust siap (step 1-3 sudah selesai). Bagian Kotlin/JNI akan dibangun berdekatan dengan langkah build Android/NDK selanjutnya.
 
@@ -139,9 +139,11 @@ external fun decodeNative(data: ByteArray): DecodeResult
 
 ---
 
+
 ## Implementasi update (catatan singkat)
 
-- **Kotlin**: ndroid/app/src/main/kotlin/id/warung/monitor/engine/DecoderJni.kt menambahkan init { System.loadLibrary(\"core_ffi\"); System.loadLibrary(\"decoder_jni\") }, memperbaiki 	oBitmap (RGBA -> ARGB_8888 dengan membaca byte buffer), dan memberi catatan API 	oNativeWindow (placeholder, konstruktor Surface(int,int) tidak standar di API Android umum — gunakan SurfaceTexture/SurfaceView + ANativeWindow di lapisan UI untuk flow yang benar).
-- **C++/CMake**: ndroid/app/src/main/cpp/decoder_jni.cpp + ndroid/app/src/main/cpp/CMakeLists.txt (target decoder_jni, C++17). CMake mencoba mengimpor libcore_ffi.so dari ndroid/app/src/main/jniLibs/<ABI>/libcore_ffi.so bila ada (lihat komentar di file).
-- **Gradle**: ndroid/app/build.gradle.kts mengaktifkan externalNativeBuild { cmake { path = .../CMakeLists.txt; version = \"3.22.1\" } } dan menambahkan catatan build Rust -> jniLibs.
-- **Perilaku saat ini**: decodeNative masih mengisi buffer mock di sisi C (pola gradient) dan mengembalikan DecodeResult; TODO di decoder_jni.cpp menjelaskan cara mengganti ke panggilan cctv_rust_decode_h264/_h265 dari core-ffi setelah .so ter-link dan ABI disepakati.
+- **Kotlin (`DecoderJni.kt`)**: `init { System.loadLibrary("core_ffi"); System.loadLibrary("decoder_jni") }` (core_ffi dulu agar dlopen di C menemukannya). `toBitmap` memvalidasi `format == FORMAT_RGBA8` lalu mengemas RGBA -> ARGB_8888. `toNativeWindow` diganti dari konstruktor `Surface(int,int)` yang tidak valid menjadi `ImageReader`-backed `Surface` (API publik yang benar) dengan TODO untuk posting pixel via ANativeWindow/MediaCodec.
+- **C++ (`decoder_jni.cpp`)**: diperbaiki bug fatal — `GetMethodID` sebelumnya memakai signature `(IILjava/nio/ByteBuffer;)V` padahal `DecodeResult` punya tiga `Int` (width/height/format) + ByteBuffer, sehingga `NewObject` gagal dan `decodeNative` mengembalikan null. Sekarang `(IIILjava/nio/ByteBuffer;)V`. FFI Rust (`cctv_rust_decode_h264`) di-resolve via `dlopen`/`dlsym` dari `libcore_ffi.so`; bila simbol tersedia dipanggil (error `<0` -> `RuntimeException`), bila tidak ada memakai mock gradient lokal yang identik dengan `RustVideoDecoder::mock_rgba_frame`. `FindClass` memakai `DecoderJni$DecodeResult` (nested class) dan `NewDirectByteBuffer` memakai ukuran `w*h*4` dari hasil decode.
+- **CMake (`CMakeLists.txt`)**: target `decoder_jni` (C++17) me-link `log` + `dl`; Rust `.so` tidak di-link saat build (di-resolve runtime) sehingga modul tetap build tanpa jniLibs. Komentar berisi langkah `cargo ndk` + copy ke `jniLibs/<abi>/`.
+- **Gradle (`app/build.gradle.kts`)**: `externalNativeBuild { cmake { path = "src/main/cpp/CMakeLists.txt"; version = "3.22.1" } }` dipertahankan.
+- **Verifikasi**: `decoder_jni.cpp` lolos `clang++ -fsyntax-only` NDK 28.2 untuk `arm64-v8a` (aarch64), `armeabi-v7a` (armv7a), dan `x86_64` (API 29). Belum diverifikasi di perangkat: butuh `libcore_ffi.so` di jniLibs + `:app:assembleDebug`.

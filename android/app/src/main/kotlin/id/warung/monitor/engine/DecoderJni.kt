@@ -1,20 +1,25 @@
 ﻿package id.warung.monitor.engine
 
 import android.graphics.Bitmap
+import android.media.ImageReader
 
 /**
  * JNI bridge for Rust-side video decoder (R-P1-2 B1).
- * 
- * Decodes H.264/H.265 NAL bytes via Rust mock/real decoder and returns
- * a [DecodeResult] containing width, height, format, and a [ByteBuffer]
+ *
+ * Decodes H.264/H.265 NAL bytes via the Rust mock/real decoder and returns a
+ * [DecodeResult] containing width, height, format, and a [java.nio.ByteBuffer]
  * with the frame pixels (RGBA order, matching [PixelFormat.Rgba8]).
+ *
+ * The native side (decoder_jni.cpp) resolves `cctv_rust_decode_h264`/`_h265`
+ * from libcore_ffi.so with dlopen; when the symbol is absent it returns a local
+ * structured mock frame, so this class is usable before the Rust .so is packaged.
  */
 object DecoderJni {
 
     init {
-        // Load native libraries. Order matters: load the Rust cdylib first, then the JNI wrapper.
-        // - core_ffi: produced by Cargo as libcore_ffi.so (cdylib in core-ffi). Loaded as "core_ffi".
-        // - decoder_jni: produced by CMake as libdecoder_jni.so. Loaded as "decoder_jni".
+        // Load the Rust cdylib first (so dlopen in decoder_jni finds it already
+        // mapped), then the JNI wrapper. Both must be present in jniLibs; if
+        // core_ffi is missing, loadLibrary throws here and callers see it early.
         System.loadLibrary("core_ffi")
         System.loadLibrary("decoder_jni")
     }
@@ -28,43 +33,34 @@ object DecoderJni {
         /** Pixel format: 1 = I420 (planar YUV 4:2:0), 2 = Rgba8. */
         val format: Int,
         /** ByteBuffer containing pixel data (row-major, stride = width * 4 for RGBA). */
-        val byteBuffer: java.nio.ByteBuffer
+        val byteBuffer: java.nio.ByteBuffer,
     )
 
     /**
      * Decode a single H.264 or H.265 NAL unit.
      *
      * @param nalBytes raw NAL unit bytes (start code included if applicable)
-     * @return [DecodeResult] with frame dimensions and pixel buffer, or throw if decode fails.
-     *
-     * External native function implemented in [decoder_jni.cpp].
+     * @return [DecodeResult] with frame dimensions and pixel buffer. Throws
+     *   [RuntimeException] if the native decoder reports an error.
      */
     external fun decodeNative(nalBytes: ByteArray): DecodeResult
 
     /**
-     * Convenience: returns a [android.graphics.Bitmap] from the decoded frame.
-     * The Bitmap is ARGB_8888 configured; the ByteBuffer from [decodeNative]
-     * is copied into it pixel-by-row (RGBA -> ARGB swizzle is handled here).
+     * Convert a decoded frame to an ARGB_8888 [Bitmap] for verification/preview.
      *
-     * @param result from [decodeNative]
-     * @return new [android.graphics.Bitmap], never null on success.
-     *
-     * Note: The mock C decoder fills out_buf with a gradient pattern
-     * (out_buf[i] = i % 256). This function reinterprets those bytes as RGBA
-     * and packs them into ARGB_8888 format. For a true color representation,
-     * the byte order must match what the Rust/C mock actually produces.
-     * Currently this copies byte-by-byte assuming the mock output is RGBA.
+     * The decoder emits RGBA bytes; this packs them into Android's ARGB_8888
+     * (`(a<<24)|(r<<16)|(g<<8)|b`). Only [Rgba8] (format 2) is supported; other
+     * formats throw so a planar frame is never silently misread as RGBA.
      */
     @JvmStatic
-    fun toBitmap(result: DecodeResult): android.graphics.Bitmap {
+    fun toBitmap(result: DecodeResult): Bitmap {
+        require(result.format == FORMAT_RGBA8) {
+            "toBitmap expects Rgba8 (format=2), got format=${result.format}"
+        }
         val w = result.width
         val h = result.height
-        val bitmap = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val pixels = IntArray(w * h)
-        // RGBA -> ARGB: reinterpret the 4 bytes from the ByteBuffer as ARGB.
-        // We read each byte from the buffer and assemble (a<<24)|(r<<16)|(g<<8)|b.
-        // This matches the standard RGBA->ARGB conversion when the buffer contains
-        // bytes in R,G,B,A order and we treat the result as ARGB_8888.
         val buffer = result.byteBuffer
         buffer.rewind()
         for (i in pixels.indices) {
@@ -79,26 +75,31 @@ object DecoderJni {
     }
 
     /**
-     * Convenience: create a minimal [android.view.Surface] from the decoded frame
-     * via [ANativeWindow]. Intended for preview/debug; not full playback pipeline.
+     * Minimal, valid public-API surface for future ANativeWindow rendering.
      *
-     * @param result from [decodeNative]
-     * @return [android.view.Surface] positioned at (0,0) with the frame size, or throw on failure.
+     * An ImageReader-backed [android.view.Surface] is the supported way to get a
+     * real producer surface on modern Android; posting raw pixels through it is
+     * the caller's job (see TODO). This replaces the invalid `Surface(int,int)`
+     * constructor and is only a hook for step 6 of R-P1-2.
      *
-     * @note This is a helper for step 6 of R-P1-2; ANativeWindow creation requires
-     *       a valid [android.view.SurfaceControl] or [android.view.Surface] token from
-     *       the hosting Activity/Fragment. Callers must ensure the surface is valid
-     *       before locking/posting. This keeps the API minimal.
+     * TODO: wire decoded RGBA into the ImageReader via a native
+     * ANativeWindow_lock/copy/unlockAndPost path (or MediaCodec) before using
+     * this for live preview. Today it just hands back a sized surface.
      */
     @JvmStatic
     fun toNativeWindow(result: DecodeResult): android.view.Surface {
-        val w = result.width
-        val h = result.height
-        // Note: Creating a Surface with (int,int) is not a standard public constructor
-        // in typical Android APIs. This method is intentionally minimal and may need
-        // adjustment based on API level and usage. Prefer creating Surface from
-        // SurfaceTexture/SurfaceView in the UI layer and posting frames via ANativeWindow.
-        val surface = android.view.Surface(w, h)
-        return surface
+        val reader = ImageReader.newInstance(
+            result.width,
+            result.height,
+            android.graphics.PixelFormat.RGBA_8888,
+            2,
+        )
+        return reader.surface
     }
+
+    /** Pixel format value emitted by the decoder for RGBA frames. */
+    const val FORMAT_RGBA8: Int = 2
+
+    /** Pixel format value emitted by the decoder for planar I420 frames. */
+    const val FORMAT_I420: Int = 1
 }

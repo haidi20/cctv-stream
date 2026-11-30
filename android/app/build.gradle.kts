@@ -85,16 +85,16 @@ kotlin {
 }
 
 dependencies {
-    implementation(project("":core:model""))
-    implementation(project("":core:ui""))
-    implementation(project("":core:database""))
-    implementation(project("":core:sync""))
-    implementation(project("":feature:cameras""))
-    implementation(project("":feature:tables""))
-    implementation(project("":feature:auth""))
-    implementation(project("":feature:home""))
-    implementation(project("":feature:onboarding""))
-    implementation(project("":feature:settings""))
+    implementation(project(":core:model"))
+    implementation(project(":core:ui"))
+    implementation(project(":core:database"))
+    implementation(project(":core:sync"))
+    implementation(project(":feature:cameras"))
+    implementation(project(":feature:tables"))
+    implementation(project(":feature:auth"))
+    implementation(project(":feature:home"))
+    implementation(project(":feature:onboarding"))
+    implementation(project(":feature:settings"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
