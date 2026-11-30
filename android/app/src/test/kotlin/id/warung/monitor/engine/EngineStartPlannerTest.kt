@@ -260,6 +260,51 @@ class EngineStartPlannerTest {
     }
 
     @Test
+    fun the_planner_keeps_the_detector_input_size_unless_it_is_asked_for_one() {
+        val config = (planner.plan(
+            camera = camera(),
+            stored = stored(),
+            modelPath = "model.onnx",
+            runtimePath = "libonnxruntime.so",
+        ) as EngineStartPlan.Ready).config
+
+        // Q-10: raising the model input costs ~2.25x inference at 960, so the
+        // default must stay "let Rust decide" (640) until the device bench
+        // proves the budget allows more.
+        assertEquals(null, config.inputSize)
+    }
+
+    @Test
+    fun a_requested_input_size_reaches_the_engine_config() {
+        val config = (planner.withInputSize(960u).plan(
+            camera = camera(),
+            stored = stored(),
+            modelPath = "model.onnx",
+            runtimePath = "libonnxruntime.so",
+        ) as EngineStartPlan.Ready).config
+
+        assertEquals(960u, config.inputSize)
+    }
+
+    @Test
+    fun an_input_size_survives_the_preset_and_tuning_overrides() {
+        val config = (planner
+            .withDetectionPreset(DetectionPreset.Precise)
+            .withInputSize(960u)
+            .withTuning(EngineTuning(1.5, 2u))
+            .plan(
+                camera = camera(),
+                stored = stored(),
+                modelPath = "model.onnx",
+                runtimePath = "libonnxruntime.so",
+            ) as EngineStartPlan.Ready).config
+
+        // A tuning change must not drop the input size.
+        assertEquals(960u, config.inputSize)
+        assertEquals(0.45f, config.confidenceThreshold)
+    }
+
+    @Test
     fun a_zero_rate_planner_reports_unavailable_instead_of_ready() {
         val plan = planner.withInferenceFps(0.0).plan(
             camera = camera(),

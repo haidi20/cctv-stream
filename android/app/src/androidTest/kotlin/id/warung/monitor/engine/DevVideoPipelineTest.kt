@@ -26,6 +26,7 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -78,6 +79,7 @@ class DevVideoPipelineTest {
                 confidenceThreshold = null,
                 iouThreshold = null,
                 minBoxPx = null,
+                inputSize = null,
             ),
         )
 
@@ -160,11 +162,24 @@ class DevVideoPipelineTest {
                 )
             }
             try {
+                val boxAges = mutableListOf<Long>()
                 RATES.forEach { requested ->
                     budget.setRequestedFps(requested)
                     SystemClock.sleep(WARM_UP_MS)
                     val before = engine.health()
+                    // Sample the age Rust stamps on each box while inference
+                    // runs. Q-02 asks for `ageP95 <= 600 ms`; the overlay hides
+                    // anything older than 1 200 ms, so a p95 near the hide
+                    // threshold means the picture and the boxes disagree.
+                    val ageSampler = scope.launch {
+                        while (isActive) {
+                            runCatching { engine.lastDetections() }.getOrNull()
+                                ?.forEach { boxAges += it.ageMs.toLong() }
+                            delay(AGE_SAMPLE_MS)
+                        }
+                    }
                     SystemClock.sleep(MEASURE_MS)
+                    ageSampler.cancel()
                     val after = engine.health()
                     val frames = (after.framesIn - before.framesIn).toLong()
                     val sampled = (after.framesSampled - before.framesSampled).toLong()
@@ -197,6 +212,18 @@ class DevVideoPipelineTest {
                         sampled > 0L,
                     )
                     Thread.sleep(PAUSE_MS)
+                }
+                if (boxAges.isNotEmpty()) {
+                    report.append(
+                        "ageP50=%d ageP95=%d ageMax=%d ageSamples=%d\n".format(
+                            percentile(boxAges, 0.50),
+                            percentile(boxAges, 0.95),
+                            boxAges.max(),
+                            boxAges.size,
+                        ),
+                    )
+                } else {
+                    report.append("ageP50=na ageP95=na ageSamples=0\n")
                 }
             } finally {
                 captureJob.cancel()
@@ -268,6 +295,19 @@ class DevVideoPipelineTest {
     private fun formatFps(fps: Double): String =
         if (fps % 1.0 == 0.0) fps.toInt().toString() else String.format("%.1f", fps)
 
+    /**
+     * Nearest-rank percentile of [values], sorted in place on a copy.
+     *
+     * The report is read by a human comparing p95 with the 600 ms target, so an
+     * exact rank beats an interpolated estimate. An empty list never reaches
+     * here; the caller checks first.
+     */
+    private fun percentile(values: List<Long>, fraction: Double): Long {
+        val sorted = values.sorted()
+        val rank = kotlin.math.ceil(fraction * sorted.size).toInt().coerceIn(1, sorted.size)
+        return sorted[rank - 1]
+    }
+
     /** Never throttles: the hard test measures the requested rate itself. */
     private object NoThrottleLoad : DeviceLoadSource {
         override fun thermalStatus(): Int? = android.os.PowerManager.THERMAL_STATUS_NONE
@@ -285,6 +325,8 @@ class DevVideoPipelineTest {
         private const val MEASURE_MS = 4_000L
         private const val PAUSE_MS = 500L
         private const val POLL_MS = 100L
+        /** Box-age sampling cadence; 4x the overlay poll so p95 is not aliased. */
+        private const val AGE_SAMPLE_MS = 60L
         private const val PLAYBACK_TIMEOUT_MS = 20_000L
         private val RATES = listOf(10.0, 15.0, 24.0)
 

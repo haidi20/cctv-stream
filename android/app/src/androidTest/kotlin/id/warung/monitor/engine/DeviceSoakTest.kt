@@ -96,6 +96,7 @@ class DeviceSoakTest {
                 confidenceThreshold = null,
                 iouThreshold = null,
                 minBoxPx = null,
+                inputSize = null,
             ),
         )
 

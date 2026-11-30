@@ -116,6 +116,7 @@ class DeviceInferenceBenchmarkTest {
                 confidenceThreshold = null,
                 iouThreshold = null,
                 minBoxPx = null,
+                inputSize = null,
             ),
         )
         val frame = syntheticFrame(width, height)

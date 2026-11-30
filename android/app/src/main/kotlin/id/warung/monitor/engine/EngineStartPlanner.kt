@@ -20,6 +20,7 @@ class EngineStartPlanner(
     private val debounceMs: ULong = DEFAULT_DEBOUNCE_MS,
     internal val intraThreads: UInt = INTRA_THREADS,
     internal val detectionPreset: DetectionPreset = DetectionPreset.DEFAULT,
+    internal val inputSize: UInt? = null,
 ) {
 
     /**
@@ -35,6 +36,7 @@ class EngineStartPlanner(
             debounceMs = debounceMs,
             intraThreads = intraThreads,
             detectionPreset = detectionPreset,
+            inputSize = inputSize,
         )
 
     /**
@@ -50,6 +52,7 @@ class EngineStartPlanner(
             debounceMs = debounceMs,
             intraThreads = tuning.intraThreads,
             detectionPreset = detectionPreset,
+            inputSize = inputSize,
         )
 
     /**
@@ -66,6 +69,25 @@ class EngineStartPlanner(
             debounceMs = debounceMs,
             intraThreads = intraThreads,
             detectionPreset = preset,
+            inputSize = inputSize,
+        )
+
+    /**
+     * Same planner with an explicit model input side length.
+     *
+     * `null` keeps the detector default (640). Raising it is Q-10 in
+     * `docs/detection-quality-todo.md`: a distant person keeps more pixels, at
+     * a quadratic inference cost, so it stays off until the device measurement
+     * in `tools/device-bench.ps1` shows p50 latency and analysis FPS still
+     * within budget.
+     */
+    fun withInputSize(size: UInt?): EngineStartPlanner =
+        EngineStartPlanner(
+            inferenceFps = inferenceFps,
+            debounceMs = debounceMs,
+            intraThreads = intraThreads,
+            detectionPreset = detectionPreset,
+            inputSize = size,
         )
 
     fun plan(
@@ -126,6 +148,7 @@ class EngineStartPlanner(
                 confidenceThreshold = detectionPreset.confidenceThreshold,
                 iouThreshold = null,
                 minBoxPx = null,
+                inputSize = inputSize,
             ),
         )
     }
