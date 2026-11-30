@@ -158,6 +158,29 @@ class HeartbeatBuilderTest {
     }
 
     @Test
+    fun a_lost_transition_counter_is_sent_because_zero_really_means_zero() {
+        // `docs/kotlin-rust-gaps.md` G-07: the recorder counter is the only
+        // signal that history has holes, so it must never be dropped.
+        val payload = HeartbeatBuilder.build(
+            status(EnginePhase.Live),
+            facts.copy(lostEvents = 3L),
+            NOW,
+        )
+        val text = HeartbeatJson.encode(payload)
+
+        assertEquals(3L, payload.runtime.lostEvents)
+        assertTrue(text.contains("\"lost_events\":3"))
+    }
+
+    @Test
+    fun a_heartbeat_built_without_a_recorder_omits_lost_events_instead_of_claiming_zero() {
+        val text = HeartbeatJson.encode(HeartbeatBuilder.build(status(EnginePhase.Live), facts, NOW))
+
+        assertNull(HeartbeatBuilder.build(status(EnginePhase.Live), facts, NOW).runtime.lostEvents)
+        assertFalse("an unmeasured counter must not be written as 0", text.contains("lost_events"))
+    }
+
+    @Test
     fun an_engine_that_never_inferred_omits_latency_instead_of_sending_zero() {
         val neverInferred = status(EnginePhase.Connecting).copy(
             inferenceP50Ms = 0L,

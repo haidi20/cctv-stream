@@ -152,6 +152,13 @@ data class HeartbeatRuntime(
     val rssKb: Long? = null,
     /** Frames the rate sampler skipped instead of queueing. */
     val framesDropped: Long? = null,
+    /**
+     * Table transitions that happened but could not be made durable.
+     *
+     * A growing value means the outbox write path is failing and the history
+     * has holes; `null` is "not measured", never "zero lost".
+     */
+    val lostEvents: Long? = null,
 ) {
     init {
         require(warmupMs == null || warmupMs >= 0) { "warmup_ms must not be negative" }
@@ -159,10 +166,12 @@ data class HeartbeatRuntime(
         require(framesDropped == null || framesDropped >= 0) {
             "frames_dropped must not be negative"
         }
+        require(lostEvents == null || lostEvents >= 0) { "lost_events must not be negative" }
     }
 
     val hasAnyValue: Boolean
-        get() = warmupMs != null || modelChecksumOk != null || rssKb != null || framesDropped != null
+        get() = warmupMs != null || modelChecksumOk != null || rssKb != null ||
+            framesDropped != null || lostEvents != null
 }
 
 data class HeartbeatQueue(
@@ -275,6 +284,7 @@ object HeartbeatJson {
                     payload.runtime.modelChecksumOk?.let { put("model_checksum_ok", it) }
                     payload.runtime.rssKb?.let { put("rss_kb", it) }
                     payload.runtime.framesDropped?.let { put("frames_dropped", it) }
+                    payload.runtime.lostEvents?.let { put("lost_events", it) }
                 },
             )
             payload.queue?.takeIf { it.hasAnyValue }?.let { queue ->

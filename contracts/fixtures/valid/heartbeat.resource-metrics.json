@@ -20,6 +20,7 @@
   "runtime": {
     "model_ready": true,
     "rss_kb": 184320,
-    "frames_dropped": 1204
+    "frames_dropped": 1204,
+    "lost_events": 3
   }
 }

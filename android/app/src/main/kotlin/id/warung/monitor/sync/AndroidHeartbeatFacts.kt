@@ -13,6 +13,7 @@ import id.warung.monitor.core.model.HeartbeatDeviceProfile
 import id.warung.monitor.core.model.HeartbeatThermalStatus
 import id.warung.monitor.core.model.HeartbeatTransport
 import id.warung.monitor.data.DeviceIdStore
+import id.warung.monitor.data.TableEventRecorder
 import id.warung.monitor.feature.onboarding.data.OnboardingStore
 import id.warung.monitor.feature.onboarding.domain.DeviceProfile
 import javax.inject.Inject
@@ -33,6 +34,7 @@ class AndroidHeartbeatFacts @Inject constructor(
     private val deviceIds: DeviceIdStore,
     private val session: HeartbeatSession,
     private val onboarding: OnboardingStore,
+    private val recorder: TableEventRecorder,
 ) {
 
     suspend fun read(): HeartbeatDeviceFacts = withContext(Dispatchers.IO) {
@@ -47,6 +49,10 @@ class AndroidHeartbeatFacts @Inject constructor(
             thermalStatus = thermalStatus(),
             storageFreeMb = freeStorageMb(),
             transport = activeTransport(),
+            // A counter, not a platform reading: zero really means "no
+            // transition was lost", so it is always sent once the recorder
+            // exists (`docs/kotlin-rust-gaps.md` G-07).
+            lostEvents = recorder.lostEvents(),
         )
     }
 

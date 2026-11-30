@@ -37,6 +37,14 @@ data class HeartbeatDeviceFacts(
     val sameLanAsCamera: Boolean? = null,
     val inference: HeartbeatInference? = null,
     val queue: HeartbeatQueue? = null,
+    /**
+     * Transitions the recorder could not make durable in this process.
+     *
+     * Read from `TableEventRecorder.lostEvents()`. `null` is "not measured",
+     * so a heartbeat built before the recorder exists does not claim zero
+     * losses (`docs/kotlin-rust-gaps.md` G-07).
+     */
+    val lostEvents: Long? = null,
 )
 
 /**
@@ -74,6 +82,7 @@ object HeartbeatBuilder {
                 modelReady = status.modelReady,
                 rssKb = status.rssKb,
                 framesDropped = status.framesDropped,
+                lostEvents = facts.lostEvents,
             ),
             queue = facts.queue,
             // Only a snapshot with configured tables can report counts; an

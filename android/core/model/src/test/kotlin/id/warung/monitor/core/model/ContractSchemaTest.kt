@@ -141,6 +141,7 @@ class ContractSchemaTest {
                 modelChecksumOk = true,
                 rssKb = 184_320L,
                 framesDropped = 1_204L,
+                lostEvents = 3L,
             ),
             queue = HeartbeatQueue(pending = 12L, oldestAgeSeconds = 95.0),
             tables = TableSummary(available = 6, occupied = 5, unknown = 1),

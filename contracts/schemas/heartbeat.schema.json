@@ -148,6 +148,11 @@
           "description": "Frames skipped by the rate sampler instead of being queued. Growing values at a fixed FPS mean frames arrive faster than the detector can follow.",
           "type": "integer",
           "minimum": 0
+        },
+        "lost_events": {
+          "description": "Table transitions that happened but could not be made durable on the device. A growing value means the outbox write path is failing and the history has holes.",
+          "type": "integer",
+          "minimum": 0
         }
       }
     },
