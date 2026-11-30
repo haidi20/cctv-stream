@@ -1,4 +1,4 @@
-plugins {
+﻿plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
@@ -30,6 +30,23 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    // R-P1-2: Build the JNI wrapper (decoder_jni.cpp) that calls into Rust core_ffi (libcore_ffi.so).
+    // Expected workflow (see also app/src/main/cpp/CMakeLists.txt):
+    //   1) Build Rust Android cdylibs from rust-core/:
+    //        cargo ndk --target aarch64-linux-android build --release
+    //        cargo ndk --target armeabi-v7a-linux-androideabi build --release
+    //        cargo ndk --target x86_64-linux-android build --release
+    //   2) Copy outputs to jniLibs:
+    //        target/<triple>/release/libcore_ffi.so -> app/src/main/jniLibs/<abi>/libcore_ffi.so
+    //      where <abi> is arm64-v8a / armeabi-v7a / x86_64 respectively.
+    //   3) Then build this Android app (Gradle will invoke CMake for decoder_jni).
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 
     compileOptions {
@@ -68,16 +85,16 @@ kotlin {
 }
 
 dependencies {
-    implementation(project(":core:model"))
-    implementation(project(":core:ui"))
-    implementation(project(":core:database"))
-    implementation(project(":core:sync"))
-    implementation(project(":feature:cameras"))
-    implementation(project(":feature:tables"))
-    implementation(project(":feature:auth"))
-    implementation(project(":feature:home"))
-    implementation(project(":feature:onboarding"))
-    implementation(project(":feature:settings"))
+    implementation(project("":core:model""))
+    implementation(project("":core:ui""))
+    implementation(project("":core:database""))
+    implementation(project("":core:sync""))
+    implementation(project("":feature:cameras""))
+    implementation(project("":feature:tables""))
+    implementation(project("":feature:auth""))
+    implementation(project("":feature:home""))
+    implementation(project("":feature:onboarding""))
+    implementation(project("":feature:settings""))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
