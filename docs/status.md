@@ -19,7 +19,7 @@ konsisten:
 | Workspace Rust | Ada; gate hijau 2026-11-27 | `rust-core/Cargo.toml`, 261 test workspace | Verifikasi perangkat dan akurasi model |
 | `stream-engine` | Ada; test host terakhir tercatat lulus | RTSP client, file-source pacing, ring buffer, sampler | Decoder konkret, loop produksi, dan integrasi ke preview |
 | `ai-engine` | Ada; test host terakhir tercatat lulus | `ort`, preprocess, postprocess, NMS | Akurasi model di kamera nyata |
-| `spatial-engine` | Ada; test host terakhir tercatat lulus | polygon, geometry, debounce, multi-table, dan `view` (sidik jari luminans 32x18: kamera yang dipan/digeser memaksa semua meja `unknown`, ADR 0011); 50 test unit + 12 test integrasi `view_change` | Keputusan anchor dan acceptance lapangan; biaya guard di perangkat belum diukur |
+| `spatial-engine` | Ada; gate host hijau 2026-11-30 | polygon, geometry, debounce, multi-table, `view` (sidik jari luminans 32x18: kamera yang dipan/digeser memaksa semua meja `unknown`, ADR 0011), dan `anchor` (`center` bawaan, `bottom_center`, `foot_with_fallback`); 62 test unit + 12 test integrasi `view_change` | Perbandingan tiga anchor pada rekaman nyata (Q-04, tabel di bawah belum ada); acceptance lapangan; biaya guard di perangkat belum diukur |
 | `core-ffi` | Ada; test host + gate hijau | binding UniFFI, listener, panic guard, `camera_id` pada config/health, `view_moved` pada `EngineHealth`; `cargo test --workspace` 261 test (termasuk empat test regresi generasi sesi, lima test kontrak frame, metrik resource R-P0-1, dan lima test guard kamera bergeser) dan `cargo ndk` tiga ABI lulus 2026-11-27 | Kontrak frame dan Surface |
 | Android scaffold | Ada | Gradle root dan modul `app`, `core:model`, `core:database`, `core:network`, `core:sync`, `core:ui`, `feature:cameras`, `feature:tables`, `feature:auth`, `feature:home`, `feature:onboarding`, `feature:settings`; single-activity Compose (diagnostik perangkat -> login PIN -> Home -> Scan -> stream + total meja), Room v6 dengan outbox dan `table_logs`, binding, `jniLibs`, `EngineStartPlanner`, `EngineFramePump`, `TableEventRecorder`, dan `RustEngineEventSource` (`Engine.subscribe` -> sinyal coalesced); provider telemetri ONNX Runtime dihapus lewat manifest merge; foreground service mediaPlayback + notifikasi pemantauan ada; `SyncWorker` Hilt + `SyncScheduler` + `KtorSyncTransport` mengirim outbox ke `/v1/sync`, dan layar `feature:settings` menyimpan base URL/token | Verifikasi perangkat, server nyata, dan kamera |
 | `core:ui` Kotlin | Unit-tested di host | `MonitorTheme` (Material 3, dynamic colour 12+) dan `TimeFormat` (`clock` per zona, `dateTime` tanggal+jam, `age` "12 detik lalu"/"1 menit lalu"/fallback jam); `:core:ui:test` lulus 7 test pada 2026-11-27 | Uji visual di perangkat |
@@ -336,6 +336,22 @@ Guard kamera bergeser (ADR 0011, 2026-11-27, host-only):
 - Belum diukur di perangkat: biaya sidik jari per frame (576 sel x 16 sampel + median)
   di dalam `pushFrame`; angka p50 209-239 ms yang tercatat **tidak** memuat guard ini.
 
+Anchor orang untuk status meja (Q-04, host-only, 2026-11-30):
+
+- `spatial-engine::anchor` menyediakan tiga titik acuan: `center` (bawaan, tidak
+  berubah), `bottom_center`, dan `foot_with_fallback`. Nama yang tidak dikenal
+  menjadi `EngineError::Config`, bukan diam-diam `center`; `bbox_clipped` di
+  `DetectionBox` menandai kotak yang terpotong tepi bawah frame dan jatuh kembali
+  ke titik tengah. Test: 4 unit di `anchor.rs`, 1 integrasi
+  `seated_person_counts_only_when_the_bottom_anchor_is_used` di
+  `spatial-engine/src/lib.rs`, 2 di `core-ffi/src/state.rs`
+  (`a_seated_person_counts_only_under_the_configured_anchor`,
+  `a_person_cut_by_the_bottom_edge_is_flagged_as_a_fallback`), dan guard FFI
+  `unknown_anchor_name_is_a_config_error`.
+- Harness Q-03 mendapat mode `CCTV_QUALITY_TABLES`:
+  `anchor_choice_changes_table_counts_on_the_same_labels` menjalankan tiga anchor
+  pada label yang sama dan mencetak hitungan per meja plus jumlah fallback.
+  Belum dijalankan pada rekaman 10 menit, jadi default **tetap** `center`.
 Yang tidak boleh diklaim dari bukti itu:
 
 - APK sudah berjalan (instrumented benchmark), tetapi alur UI login/Home/Scan belum diuji manual di perangkat.

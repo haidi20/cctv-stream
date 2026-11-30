@@ -8,6 +8,7 @@
 //! moved, because a 32x18 luminance grid cannot be derived from normalised
 //! coordinates without the pixels themselves.
 
+pub mod anchor;
 pub mod centroid;
 pub mod debounce;
 pub mod error;
@@ -19,6 +20,7 @@ pub mod region;
 pub mod state_machine;
 pub mod view;
 
+pub use anchor::Anchor;
 pub use centroid::Detection;
 pub use debounce::{DebounceConfig, Debounced};
 pub use error::ConfigError;
@@ -45,6 +47,7 @@ pub struct SpatialEngine {
     config: TableConfigSet,
     debounce: DebounceConfig,
     tables: Vec<TableStateMachine>,
+    anchor: Anchor,
 }
 
 /// One status change produced by the engine.
@@ -59,6 +62,19 @@ pub struct EngineEvent {
 impl SpatialEngine {
     /// Build an engine from a validated configuration.
     pub fn new(config: TableConfigSet, debounce: DebounceConfig, now: Duration) -> Self {
+        Self::with_anchor(config, debounce, now, Anchor::default())
+    }
+
+    /// Build an engine with an explicit person-to-table anchor.
+    ///
+    /// The anchor is a session setting, not part of `tables_json`: an existing
+    /// map keeps counting the same way until the caller opts into an experiment.
+    pub fn with_anchor(
+        config: TableConfigSet,
+        debounce: DebounceConfig,
+        now: Duration,
+        anchor: Anchor,
+    ) -> Self {
         let tables = config
             .tables
             .iter()
@@ -69,6 +85,7 @@ impl SpatialEngine {
             config,
             debounce,
             tables,
+            anchor,
         }
     }
 
@@ -89,6 +106,11 @@ impl SpatialEngine {
     /// Debounce configuration.
     pub fn debounce(&self) -> DebounceConfig {
         self.debounce
+    }
+
+    /// Anchor used when assigning people to tables.
+    pub fn anchor(&self) -> Anchor {
+        self.anchor
     }
 
     /// Table identifiers in engine order.
@@ -114,7 +136,7 @@ impl SpatialEngine {
         let normalized: Vec<NormalizedDetection> = detections
             .iter()
             .map(|bbox| NormalizedDetection {
-                centroid: centroid_normalized(*bbox, frame),
+                centroid: self.anchor.point(*bbox, frame.width, frame.height),
                 confidence: 1.0,
             })
             .collect();
@@ -263,6 +285,38 @@ mod tests {
             engine.state("meja-mock").unwrap().status,
             TableStatus::Available
         );
+    }
+
+    #[test]
+    fn seated_person_counts_only_when_the_bottom_anchor_is_used() {
+        let config = TableConfigSet::from_json(CONFIG).unwrap();
+        let frame = FrameSize::new(1280, 720).unwrap();
+        // Body extends from y=20 to y=160: the centre (90) is above the
+        // polygon (y=144..288) while the feet (160) are inside it.
+        let person = PixelBox::new(384.0, 20.0, 0.0, 140.0);
+        let now = Duration::from_secs(2);
+
+        let mut centered = SpatialEngine::with_anchor(
+            config.clone(),
+            DebounceConfig::new(Duration::ZERO),
+            Duration::ZERO,
+            Anchor::Center,
+        );
+        assert!(centered.update(&[person], frame, now).is_empty());
+        assert_eq!(
+            centered.state("meja-mock").unwrap().status,
+            TableStatus::Available
+        );
+
+        let mut bottom = SpatialEngine::with_anchor(
+            config,
+            DebounceConfig::new(Duration::ZERO),
+            Duration::ZERO,
+            Anchor::BottomCenter,
+        );
+        let events = bottom.update(&[person], frame, now);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].state.status, TableStatus::Occupied);
     }
 
     #[test]

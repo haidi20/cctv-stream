@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use ai_engine::{Detector, DetectorConfig, RgbFrame};
 use spatial_engine::{
-    DebounceConfig, Detection, FrameSize, PixelBox, TableConfigSet, ViewSignature,
+    Anchor, DebounceConfig, Detection, FrameSize, PixelBox, TableConfigSet, ViewSignature,
 };
 
 use crate::error::EngineError;
@@ -61,6 +61,11 @@ const MAX_SCHEDULE_SLACK: Duration = Duration::from_millis(50);
 /// two bounds agree, so the decoder cannot become stricter than the boundary
 /// that is supposed to describe it.
 const MAX_MIN_BOX_PX: u32 = 512;
+/// Smallest model input side the FFI accepts, mirroring
+/// [`ai_engine::detector::DetectorConfig::validate`].
+const MIN_INPUT_SIZE: u32 = 32;
+/// Largest model input side the FFI accepts, mirroring the decoder bound.
+const MAX_INPUT_SIZE: u32 = 1280;
 
 /// Clamp a requested inference rate into the accepted band.
 ///
@@ -84,6 +89,20 @@ fn resolve_intra_threads(requested: u32) -> usize {
         ai_engine::detector::default_intra_threads()
     } else {
         usize::try_from(requested.clamp(1, MAX_INTRA_THREADS)).unwrap_or(1)
+    }
+}
+
+/// Parse the optional anchor name, rejecting typos instead of pretending they
+/// meant the centre. The error names the field and the accepted values so an
+/// operator can fix a preset without reading Rust source.
+fn resolve_anchor(value: Option<&str>) -> Result<Anchor, EngineError> {
+    match value {
+        None => Ok(Anchor::default()),
+        Some(name) => Anchor::parse(name).ok_or_else(|| EngineError::Config {
+            reason: format!(
+                "anchor must be one of center, bottom_center, foot_with_fallback; got {name:?}"
+            ),
+        }),
     }
 }
 
@@ -140,12 +159,49 @@ fn resolve_detector_config(config: &EngineConfig) -> Result<DetectorConfig, Engi
         resolved.filter.min_side_px = min_box_px as f32;
     }
 
+    if let Some(input_size) = config.input_size {
+        // Mirror the decoder bounds here so the error names the field the
+        // caller set instead of surfacing a generic `AiError::Config` later.
+        if !(MIN_INPUT_SIZE..=MAX_INPUT_SIZE).contains(&input_size) {
+            return Err(EngineError::Config {
+                reason: format!(
+                    "input_size must be in {MIN_INPUT_SIZE}..={MAX_INPUT_SIZE}, got {input_size}"
+                ),
+            });
+        }
+        if !input_size.is_multiple_of(32) {
+            return Err(EngineError::Config {
+                reason: format!("input_size must be a multiple of 32, got {input_size}"),
+            });
+        }
+        resolved.input_size = input_size;
+    }
+
     // The decoder owns the last word on what is usable: input size, thread
     // budget, aspect bounds. Re-validating here keeps the two layers from
     // drifting, while still reporting the specific reason.
     resolved.validate().map_err(|error| EngineError::Config {
         reason: ai_config_reason(error),
     })
+}
+
+/// Reject a requested input size the loaded model cannot actually run.
+///
+/// `Detector::from_file` lets a static export win, which is right (a 416 model
+/// must never be fed 640 tensors). The consequence is that an explicit
+/// `input_size` can be impossible to honour; returning [`EngineError::Config`]
+/// keeps the promise made by `confidence_threshold`, where a preset that cannot
+/// be applied is an error rather than a session that silently detects
+/// differently from the setting the user picked.
+fn honoured_input_size(requested: Option<u32>, resolved: u32) -> Result<(), EngineError> {
+    match requested {
+        Some(wanted) if wanted != resolved => Err(EngineError::Config {
+            reason: format!(
+                "input_size {wanted} cannot be honoured: the model declares a static {resolved} input"
+            ),
+        }),
+        _ => Ok(()),
+    }
 }
 
 /// Whether a frame is due, allowing for a producer timer that fires early.
@@ -429,6 +485,7 @@ impl Engine {
         // configuration problem, not a missing library, and the app must be
         // able to tell those apart (Q-05).
         let detector_config = resolve_detector_config(&config)?;
+        let anchor = resolve_anchor(config.anchor.as_deref())?;
 
         ai_engine::configure_library_path(&config.onnx_runtime_path)?;
 
@@ -436,6 +493,11 @@ impl Engine {
         // default of one thread per core oversubscribes a low-end device and
         // steals CPU from whatever app the user opens next to monitoring.
         let detector = Detector::from_file(&config.model_path, detector_config)?;
+        // A static `[1, 3, H, W]` export overrides the configured size. That is
+        // correct for the tensor, but it would make an explicit `input_size`
+        // look honoured while the model ran at a different resolution, so a
+        // mismatch is reported instead of hidden.
+        honoured_input_size(config.input_size, detector.config().input_size)?;
         let debounce = DebounceConfig::new(Duration::from_millis(
             config.debounce_ms.min(MAX_DEBOUNCE_MS),
         ));
@@ -451,6 +513,7 @@ impl Engine {
             state.begin_session(now);
             state.camera_id = config.camera_id.clone();
             state.model_ready = true;
+            state.anchor = anchor;
             state.inference_interval = Duration::from_secs_f64(1.0 / inference_fps);
             state.install_tables(&config.tables_json, debounce, Duration::ZERO)?;
             self.shared.counters.reset();
@@ -992,6 +1055,8 @@ mod tests {
             confidence_threshold: None,
             iou_threshold: None,
             min_box_px: None,
+            input_size: None,
+            anchor: None,
         }
     }
 
@@ -1084,6 +1149,79 @@ mod tests {
         assert!(
             reason.contains("min_box_px"),
             "the reason must name the field, got: {reason}"
+        );
+    }
+
+    #[test]
+    fn an_omitted_input_size_keeps_the_detector_default() {
+        let detector =
+            resolve_detector_config(&config("model.onnx", ONE_TABLE)).expect("defaults are valid");
+        assert_eq!(detector.input_size, ai_engine::DEFAULT_INPUT_SIZE);
+    }
+
+    #[test]
+    fn a_requested_input_size_reaches_the_detector_config() {
+        let detector = resolve_detector_config(&EngineConfig {
+            input_size: Some(960),
+            ..config("model.onnx", ONE_TABLE)
+        })
+        .expect("960 is a valid model input");
+        assert_eq!(
+            detector.input_size, 960,
+            "Q-10: the caller must be able to raise the model input so a distant person keeps more pixels"
+        );
+    }
+
+    #[test]
+    fn input_size_out_of_range_is_rejected_with_reason() {
+        for value in [0, 16, 1312, 2048] {
+            let error = resolve_detector_config(&EngineConfig {
+                input_size: Some(value),
+                ..config("model.onnx", ONE_TABLE)
+            })
+            .expect_err("an out-of-range input size is a config error");
+            let EngineError::Config { reason } = error else {
+                panic!("a bad input size must be EngineError::Config, got {error:?}");
+            };
+            assert!(
+                reason.contains("input_size"),
+                "the reason must name the field, got: {reason}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_input_size_that_is_not_a_multiple_of_32_is_rejected() {
+        let error = resolve_detector_config(&EngineConfig {
+            input_size: Some(650),
+            ..config("model.onnx", ONE_TABLE)
+        })
+        .expect_err("YOLO strides cannot produce a 650 input");
+        let EngineError::Config { reason } = error else {
+            panic!("a misaligned input size must be EngineError::Config, got {error:?}");
+        };
+        assert!(reason.contains("multiple of 32"), "got: {reason}");
+    }
+
+    #[test]
+    fn a_requested_input_size_that_matches_the_model_is_accepted() {
+        assert!(honoured_input_size(Some(960), 960).is_ok());
+        assert!(
+            honoured_input_size(None, 416).is_ok(),
+            "an omitted input_size never conflicts with a static export"
+        );
+    }
+
+    #[test]
+    fn a_static_model_rejects_a_different_requested_input_size() {
+        let error =
+            honoured_input_size(Some(960), 640).expect_err("a static 640 export cannot run at 960");
+        let EngineError::Config { reason } = error else {
+            panic!("a static model must report EngineError::Config, got {error:?}");
+        };
+        assert!(
+            reason.contains("960") && reason.contains("640"),
+            "the reason must name both sizes, got: {reason}"
         );
     }
 
@@ -1358,6 +1496,43 @@ mod tests {
             }
         );
         assert_eq!(engine.stop(), Ok(()));
+    }
+
+    #[test]
+    fn unknown_anchor_name_is_a_config_error() {
+        let engine = Engine::new();
+        let error = engine
+            .start(EngineConfig {
+                anchor: Some("feet".to_string()),
+                ..config("model.onnx", ONE_TABLE)
+            })
+            .unwrap_err();
+        let EngineError::Config { reason } = error else {
+            panic!("an unknown anchor must be EngineError::Config, got {error:?}");
+        };
+        assert!(
+            reason.contains("anchor"),
+            "the reason must name the field, got: {reason}"
+        );
+        assert_eq!(
+            engine.push_frame(1, 1, vec![0; 3]).unwrap_err(),
+            EngineError::NotRunning,
+            "a rejected anchor must leave the engine stopped"
+        );
+    }
+
+    #[test]
+    fn a_known_anchor_name_is_accepted() {
+        assert_eq!(resolve_anchor(None), Ok(Anchor::Center));
+        assert_eq!(resolve_anchor(Some("center")), Ok(Anchor::Center));
+        assert_eq!(
+            resolve_anchor(Some("bottom_center")),
+            Ok(Anchor::BottomCenter)
+        );
+        assert_eq!(
+            resolve_anchor(Some("foot_with_fallback")),
+            Ok(Anchor::FootWithFallback)
+        );
     }
 
     #[test]

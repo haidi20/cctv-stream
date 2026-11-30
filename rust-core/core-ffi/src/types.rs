@@ -208,6 +208,14 @@ pub struct DetectionBox {
     /// normalised centroid of the box, exactly like
     /// `spatial_engine::multi_table` does for table assignment (Q-13).
     pub in_region: bool,
+    /// True when the configured anchor had to fall back to the box centre
+    /// because the person's feet are cut off by the bottom frame edge.
+    ///
+    /// Only `foot_with_fallback` can set this. The count for that person is
+    /// then a guess, so the overlay may show it as less certain instead of
+    /// pretending the feet were seen (Q-04).
+    #[uniffi(default = false)]
+    pub bbox_clipped: bool,
 }
 
 /// Event delivered to every subscribed listener, in order.
@@ -365,4 +373,38 @@ pub struct EngineConfig {
     /// larger than half the frame cannot remove "too small" boxes, it removes
     /// every box, so it is a configuration error rather than a setting.
     pub min_box_px: Option<u32>,
+    /// Square model input side length, in pixels.
+    ///
+    /// `None` keeps the detector default (640). Validated to `32..=1280` and a
+    /// multiple of 32, the same bounds the decoder enforces, so a caller cannot
+    /// ask for a tensor the model cannot accept.
+    ///
+    /// Raising this is the only way to give a distant person more pixels before
+    /// the model sees them: a 40 px person in a 640 capture stays 40 px in a
+    /// 640 input, but becomes 60 px at 960. The cost is quadratic (~2.25x at
+    /// 960), so it must not be raised without measuring latency on the device
+    /// (`docs/detection-quality-todo.md` Q-10).
+    ///
+    /// A model that declares a static square input keeps its own size, so this
+    /// field only changes a dynamic-axis export (the usual Ultralytics
+    /// `dynamic=True`).
+    ///
+    /// The UniFFI default keeps the generated Kotlin constructor backward
+    /// compatible: a call site written before this field existed keeps
+    /// compiling and gets `None`, so adding the knob cannot break an app build.
+    #[uniffi(default = None)]
+    pub input_size: Option<u32>,
+    /// Which point of a person box decides the table they occupy.
+    ///
+    /// `None` keeps the box centre, the behaviour every existing map was
+    /// calibrated with. Accepted values are `center`, `bottom_center`, and
+    /// `foot_with_fallback`; anything else is [`EngineError::Config`] naming
+    /// this field rather than a silent fall back to the centre.
+    ///
+    /// This is a session setting, not part of `tables_json`, so a map keeps
+    /// counting the same way until the caller opts into an experiment. Q-04 in
+    /// `docs/detection-quality-todo.md` requires a three-anchor comparison on a
+    /// real recording before the default may change.
+    #[uniffi(default = None)]
+    pub anchor: Option<String>,
 }

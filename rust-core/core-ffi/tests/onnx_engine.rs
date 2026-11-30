@@ -55,6 +55,8 @@ fn start_engine_with(
         confidence_threshold: None,
         iou_threshold: None,
         min_box_px: None,
+        input_size: None,
+        anchor: None,
     };
     tune(&mut config);
     engine.start(config).expect("start engine");

@@ -106,6 +106,7 @@ fn smoothed(track: &AnalysedBox, fresh: &AnalysedBox) -> AnalysedBox {
         // that is re-detected takes the new answer, a kept track above keeps the
         // answer from the frame the person was really seen in.
         in_region: fresh.in_region,
+        bbox_clipped: fresh.bbox_clipped,
     }
 }
 
@@ -148,6 +149,7 @@ mod tests {
             captured_at: Duration::from_millis(frame_seq * 500),
             misses: 0,
             in_region: true,
+            bbox_clipped: false,
         }
     }
 

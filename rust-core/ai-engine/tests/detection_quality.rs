@@ -174,6 +174,121 @@ fn labelled_frames_report_precision_and_recall_per_threshold() {
     );
 }
 
+/// Q-04 comparison mode: run the three person anchors over the same frames and
+/// print how many people each one assigns to each table.
+///
+/// Reuses the detector output above, so the three columns differ only in which
+/// point of the box is tested against the polygon. Opt-in through a third
+/// variable:
+///
+/// - `CCTV_QUALITY_TABLES` - a `tables_json` (version 2) for the same camera
+///   position as the labelled frames. Not committed.
+///
+/// The counts are raw per-frame totals summed over the recording; debounce is
+/// deliberately bypassed because the question is "where does this person land",
+/// not "how long until a table flips". The printed table is the evidence Q-04
+/// asks for before the default anchor may change.
+#[test]
+fn anchor_choice_changes_table_counts_on_the_same_labels() {
+    let (Ok(model), Ok(directory), Ok(tables_json)) = (
+        std::env::var("CCTV_QUALITY_MODEL"),
+        std::env::var("CCTV_QUALITY_DIR"),
+        std::env::var("CCTV_QUALITY_TABLES"),
+    ) else {
+        eprintln!(
+            "skipped: set CCTV_QUALITY_MODEL, CCTV_QUALITY_DIR, and CCTV_QUALITY_TABLES to compare anchors"
+        );
+        return;
+    };
+
+    let directory = PathBuf::from(directory);
+    let labels = load_labels(&directory).expect("labels.json must parse");
+    assert!(!labels.is_empty(), "labels.json listed no frames");
+    let config = spatial_engine::TableConfigSet::from_json(&tables_json)
+        .expect("CCTV_QUALITY_TABLES must be a version 2 tables_json");
+
+    let mut detector = Detector::from_file(
+        &model,
+        DetectorConfig {
+            confidence_threshold: DETECT_THRESHOLD,
+            ..DetectorConfig::default()
+        },
+    )
+    .expect("load the detector");
+
+    let anchors = [
+        spatial_engine::Anchor::Center,
+        spatial_engine::Anchor::BottomCenter,
+        spatial_engine::Anchor::FootWithFallback,
+    ];
+    // `totals[anchor][table]` summed over every analysed frame.
+    let mut totals = vec![vec![0usize; config.tables.len()]; anchors.len()];
+    let mut clipped = vec![0usize; anchors.len()];
+    let mut frames = 0usize;
+
+    for label in &labels {
+        let Some((path, width, height)) = frame_path(&directory, &label.frame) else {
+            continue;
+        };
+        let Ok(bytes) = std::fs::read(&path) else {
+            continue;
+        };
+        let Ok(frame) = RgbFrame::new(width, height, &bytes) else {
+            continue;
+        };
+        let detected = detector.detect(frame).expect("inference must succeed");
+        frames += 1;
+
+        for (slot, anchor) in anchors.iter().enumerate() {
+            let normalised: Vec<spatial_engine::NormalizedDetection> = detected
+                .iter()
+                .map(|candidate| spatial_engine::NormalizedDetection {
+                    centroid: anchor.point(pixel_box(candidate), width, height),
+                    confidence: f64::from(candidate.confidence),
+                })
+                .collect();
+            clipped[slot] += detected
+                .iter()
+                .filter(|candidate| anchor.uses_fallback(pixel_box(candidate), height))
+                .count();
+            let per_table = spatial_engine::totals_for(
+                &config,
+                &normalised,
+                spatial_engine::DEFAULT_MIN_CONFIDENCE,
+            );
+            for (table_slot, table_total) in per_table.iter().enumerate() {
+                totals[slot][table_slot] += table_total.persons;
+            }
+        }
+    }
+
+    println!("anchor comparison over {frames} frames (raw person-frames, no debounce):");
+    print!("{:<20}", "anchor");
+    for table in &config.tables {
+        print!(" {:>12}", table.id);
+    }
+    println!(" {:>10}", "fallbacks");
+    for (slot, anchor) in anchors.iter().enumerate() {
+        print!("{:<20}", anchor.as_str());
+        for count in &totals[slot] {
+            print!(" {count:>12}");
+        }
+        println!(" {:>10}", clipped[slot]);
+    }
+
+    assert!(frames > 0, "no frame could be scored; check frame sizes");
+}
+
+/// Bridge a detector box into the pixel type the spatial engine tests against.
+fn pixel_box(candidate: &ai_engine::BoxRect) -> spatial_engine::PixelBox {
+    spatial_engine::PixelBox::new(
+        f64::from(candidate.x),
+        f64::from(candidate.y),
+        f64::from(candidate.width),
+        f64::from(candidate.height),
+    )
+}
+
 /// Resolve `frames/<name>` and read `width`/`height` out of the file name.
 fn frame_path(directory: &Path, name: &str) -> Option<(PathBuf, u32, u32)> {
     let stem = name.strip_suffix(".rgb")?;

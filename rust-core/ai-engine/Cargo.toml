@@ -28,6 +28,9 @@ libc = "0.2"
 # these.
 serde = { workspace = true }
 serde_json = { workspace = true }
+# The Q-04 anchor comparison reuses the real table geometry on the same
+# detections, so the printed counts come from the code the engine runs.
+spatial-engine = { path = "../spatial-engine" }
 
 [features]
 default = []
