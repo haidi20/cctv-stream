@@ -25,6 +25,8 @@ cctv-stream/
 │   ├── status.md                # rencana vs bukti implementasi
 │   ├── server-api.md            # kontrak API server (target)
 │   ├── release.md               # signing, distribusi, model, dan rilis APK
+│   ├── kotlin-rust-gaps.md      # celah diam di batas FFI + urutan tambalan
+│   ├── detection-quality-todo.md # TODO akurasi kotak deteksi: overlay, umur kotak, anchor
 │   ├── structure.md
 │   └── adr/                     # catatan keputusan arsitektur (0007 beda jaringan, 0008 koordinat 0..1, 0009 pipeline video)
 ├── rust-core/                   # workspace Cargo
