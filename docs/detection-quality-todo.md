@@ -122,7 +122,7 @@ Node `video-content` + `VideoContentRect` yang semula direncanakan **dibatalkan*
 fungsi itu menghitung bilah hitam, padahal setelah butir 3 bilah hitam tidak pernah ada.
 Menyimpannya akan menjadi cabang mati yang harus diuji tanpa pernah terpakai.
 
-**Uji penjaga.**
+**Uji penjaga.** *(diperbarui 2026-11-30)*
 
 - `VideoAspectTest` (host, murni, 4 kasus): 1920x1080 -> `Fallback`; 640x480 -> 4:3;
   1080x1920 -> 9:16; `0x0`, `640x0`, `-640x480` -> `null`.
@@ -190,8 +190,23 @@ terdeteksi melanggar aturan repo: kotak harus berasal dari inferensi, bukan kara
   tampil saat 900 ms.
 - `DetectionOverlayTest` (Compose): kotak tidak digambar saat state menandai basi.
 
-**Bukti selesai.** `tools/device-e2e.ps1` mencetak `ageP50`/`ageP95` umur kotak selama
-orang berjalan; target `ageP95 <= 600 ms`. Angka ini **belum diverifikasi**.
+**Bukti selesai.** Seluruh tambalan sekarang ada di host (2026-11-30):
+
+- Poll kotak 250 ms: `HomePollInterval.DEFAULT_DETECTIONS_MILLIS = 250`, dan loop
+  `HomeViewModel.startDetectionPolling()` hanya berjalan saat stream `Live`
+  (`HomeDetectionPollingTest` 4 test di waktu virtual).
+- Throttle perangkat panas/RAM rendah: `detectionMillisOrStatus(throttled)` menurunkan
+  kotak ke 400 ms (`THROTTLED_DETECTIONS_MILLIS`), dipicu `DetectionPollThrottle` yang
+  di `AppModule` memakai `InferenceCadence.isThrottled` dari
+  `AndroidDeviceLoadSource` - ambang yang sama dengan frame pump. Verdict dibaca ulang
+  tiap tick agar heat yang datang di tengah sesi tetap menurunkan cadence.
+- Sembunyikan kotak > 1 200 ms: `DetectionOverlayStyle.StaleAfterMillis`,
+  dipakai `DetectionOverlay` lewat `freshBoxes`.
+
+`DevVideoPipelineTest` (harness `tools/device-e2e.ps1`) kini sampel `age_ms` tiap 60 ms
+selama 4 dtk pengukuran per laju dan mencetak `ageP50/ageP95/ageMax/ageSamples`.
+Angka **belum diverifikasi di perangkat** (adb kosong saat perubahan ini); target tetap
+`ageP95 <= 600 ms`.
 
 ### Q-03 Belum ada alat ukur akurasi: semua penilaian masih "kelihatan lebih baik"
 
