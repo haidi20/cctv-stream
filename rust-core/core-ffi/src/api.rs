@@ -334,6 +334,28 @@ impl Engine {
         lock(&self.listeners).push(listener);
     }
 
+    /// Change the inference rate of a running session without restarting it.
+    ///
+    /// Kotlin throttles its frame pump when the phone gets hot or runs low on
+    /// memory. Restarting the session to apply the lower rate would drop the
+    /// map, invalidate in-flight frames and announce a new `Connecting`; this
+    /// setter only moves the sampler deadline. The new interval is measured
+    /// from the last inference, so a rate increase cannot make a frame that
+    /// was already due fire twice, and a decrease takes effect on the next
+    /// frame. The value reported by [`Engine::health`] follows immediately.
+    pub fn set_inference_fps(&self, inference_fps: f64) -> Result<(), EngineError> {
+        guard(|| {
+            let interval = Duration::from_secs_f64(1.0 / clamp_inference_fps(inference_fps));
+            let generation = self.generation.load(Ordering::Acquire);
+            let mut state = lock(&self.shared.inner);
+            if !self.is_current_locked(generation, &state) {
+                return Err(EngineError::NotRunning);
+            }
+            state.inference_interval = interval;
+            Ok(())
+        })
+    }
+
     /// Remove every listener.
     pub fn clear_listeners(&self) {
         lock(&self.listeners).clear();
@@ -1988,6 +2010,53 @@ mod tests {
         assert_eq!(health.frames_dropped, 0);
         assert_eq!(health.inference_p50_ms, 0);
         assert_eq!(health.inference_p95_ms, 0);
+    }
+
+    #[test]
+    fn changing_the_rate_before_a_session_is_rejected_and_changes_nothing() {
+        let engine = Engine::new();
+
+        let error = engine.set_inference_fps(12.0).unwrap_err();
+
+        assert!(matches!(error, EngineError::NotRunning));
+        assert_eq!(engine.health().unwrap().inference_fps, 0.0);
+    }
+
+    #[test]
+    fn the_rate_setter_clamps_just_like_start() {
+        let engine = Engine::new();
+        engine.running.store(true, Ordering::Release);
+        {
+            let mut state = lock(&engine.shared.inner);
+            state.begin_session(Instant::now());
+        }
+
+        engine.set_inference_fps(f64::NAN).unwrap();
+        assert!((engine.health().unwrap().inference_fps - MIN_INFERENCE_FPS).abs() < 1e-6);
+        engine.set_inference_fps(1_000.0).unwrap();
+        assert!((engine.health().unwrap().inference_fps - MAX_INFERENCE_FPS).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_rate_change_keeps_the_session_and_its_tables() {
+        let engine = Engine::new();
+        engine.running.store(true, Ordering::Release);
+        {
+            let mut state = lock(&engine.shared.inner);
+            state.begin_session(Instant::now());
+            state
+                .install_tables(
+                    ONE_TABLE,
+                    DebounceConfig::new(Duration::ZERO),
+                    Duration::ZERO,
+                )
+                .expect("fixture tables");
+        }
+
+        engine.set_inference_fps(1.0).unwrap();
+
+        assert_eq!(engine.tables().unwrap().len(), 1);
+        assert_eq!(engine.health().unwrap().tables, 1);
     }
 
     #[test]
