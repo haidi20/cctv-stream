@@ -815,7 +815,10 @@ mod tests {
         // (y=144..288) while the feet (160) are inside it.
         let person = Detection::new(PixelBox::new(384.0, 20.0, 0.0, 140.0), 0.9);
 
-        let mut centred = StateInner::default();
+        let mut centred = StateInner {
+            anchor: Anchor::Center,
+            ..StateInner::default()
+        };
         centred
             .install_tables(TABLES, DebounceConfig::new(Duration::ZERO), Duration::ZERO)
             .unwrap();
@@ -829,7 +832,7 @@ mod tests {
         assert_eq!(
             events[0].status,
             TableStatus::Available,
-            "the centre anchor must keep the default behaviour: the seated person is not counted"
+            "the centre anchor must keep the old behaviour: the seated person is not counted"
         );
         let mut bottom = StateInner {
             anchor: Anchor::BottomCenter,
@@ -872,7 +875,46 @@ mod tests {
         );
     }
     #[test]
+    fn default_anchor_counts_a_seated_person_as_occupied_without_bbox_clipped() {
+        // Seated: feet (y=160) fall inside the mapped table polygon (y 144..288).
+        let person = Detection::new(PixelBox::new(384.0, 20.0, 0.0, 140.0), 0.9);
+        let mut state = StateInner::default();
+        assert_eq!(state.anchor, Anchor::FootWithFallback);
+        state
+            .install_tables(TABLES, DebounceConfig::new(Duration::ZERO), Duration::ZERO)
+            .unwrap();
+        state.unfreeze_stream(Duration::from_millis(10));
+        let frame = FrameSize::new(1280, 720).unwrap();
+        let events = state.observe_frame(&[person], frame, Duration::from_millis(20));
+        state.apply_events(&events);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].status, TableStatus::Occupied);
+        let payload = state.detection_payload();
+        assert_eq!(payload.len(), 1);
+        assert!(!payload[0].bbox_clipped);
+    }
+
+    #[test]
+    fn default_anchor_marks_bbox_clipped_when_box_touches_bottom_edge() {
+        // Box reaches the bottom edge => feet not visible => clipped flag set.
+        // With fallback to centre, this placement is outside the mapped table.
+        let person = Detection::new(PixelBox::new(384.0, 300.0, 0.0, 420.0), 0.9);
+        let mut state = StateInner::default();
+        state
+            .install_tables(TABLES, DebounceConfig::new(Duration::ZERO), Duration::ZERO)
+            .unwrap();
+        state.unfreeze_stream(Duration::from_millis(10));
+        let frame = FrameSize::new(1280, 720).unwrap();
+        let _events = state.observe_frame(&[person], frame, Duration::from_millis(20));
+        let payload = state.detection_payload();
+        assert_eq!(payload.len(), 1);
+        assert!(payload[0].bbox_clipped);
+    }
+
+    #[test]
     fn first_frame_after_install_can_flip_unknown_to_occupied() {
+        assert_eq!(StateInner::default().anchor, Anchor::FootWithFallback);
+        // added
         let mut state = StateInner::default();
         state
             .install_tables(TABLES, DebounceConfig::new(Duration::ZERO), Duration::ZERO)

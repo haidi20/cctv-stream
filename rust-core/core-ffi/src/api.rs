@@ -1545,7 +1545,7 @@ mod tests {
 
     #[test]
     fn a_known_anchor_name_is_accepted() {
-        assert_eq!(resolve_anchor(None), Ok(Anchor::Center));
+        assert_eq!(resolve_anchor(None), Ok(Anchor::FootWithFallback));
         assert_eq!(resolve_anchor(Some("center")), Ok(Anchor::Center));
         assert_eq!(
             resolve_anchor(Some("bottom_center")),
