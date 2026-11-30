@@ -4,6 +4,7 @@
 //! local video file used for tests and demos. Everything here is pure Rust and
 //! testable on a host without a camera, a decoder, or Android.
 
+pub mod decode;
 pub mod error;
 pub mod file_source;
 pub mod frame;
@@ -14,6 +15,10 @@ pub mod ring_buffer;
 #[cfg(feature = "rtsp")]
 pub mod rtsp_client;
 
+pub use decode::{
+    validate_rgb888_frame, DecodedFrameSink, NullFrameSink, MAX_FRAME_BYTES, MAX_FRAME_HEIGHT,
+    MAX_FRAME_WIDTH,
+};
 pub use error::{classify_io, redact_endpoint, StreamError, StreamErrorKind};
 pub use file_source::{
     default_reconnect, DecodedFrame, FileSource, FileSourceConfig, FileSourceError, FrameDecoder,
