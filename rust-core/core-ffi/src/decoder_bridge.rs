@@ -76,6 +76,37 @@ pub unsafe extern "C" fn cctv_rust_decode_h265(
     )
 }
 
+/// Same as [`cctv_rust_decode_h264`] but decodes to RGB888 (AI pipeline format).
+///
+/// # Safety
+///
+/// - `input` must be valid for reads of `input_len` bytes when `input_len > 0`.
+/// - `out_buf` must be valid for writes of `out_buf_cap` bytes.
+/// - `out_w`, `out_h`, and `out_format` must be non-null writable pointers.
+///
+/// `out_format` is the stable integer from [`PixelFormat::as_c_code`]: 3 = Rgb8.
+#[no_mangle]
+pub unsafe extern "C" fn cctv_rust_decode_h264_rgb8(
+    input: *const u8,
+    input_len: usize,
+    out_buf: *mut u8,
+    out_buf_cap: usize,
+    out_w: *mut u32,
+    out_h: *mut u32,
+    out_format: *mut u32,
+) -> c_int {
+    decode_with(
+        input,
+        input_len,
+        out_buf,
+        out_buf_cap,
+        out_w,
+        out_h,
+        out_format,
+        |dec, data| dec.decode_h264_rgb8(data),
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 unsafe fn decode_with<F>(
     input: *const u8,
@@ -164,6 +195,43 @@ mod tests {
                 &mut fmt,
             )
         };
+        assert_eq!(rc, CCTV_DECODE_ERR_DECODE);
+    }
+    #[test]
+    fn rgb8_decoder_rejects_null_pointers_like_the_rgba_path() {
+        let rc = unsafe {
+            cctv_rust_decode_h264_rgb8(
+                std::ptr::null(),
+                0,
+                std::ptr::null_mut(),
+                0,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        assert_eq!(rc, CCTV_DECODE_ERR_NULL_PTR);
+    }
+
+    #[test]
+    fn a_valid_rgb8_request_without_data_reports_a_decode_error() {
+        let mut out = [0u8; 16];
+        let mut w = 0u32;
+        let mut h = 0u32;
+        let mut fmt = 0u32;
+        let rc = unsafe {
+            cctv_rust_decode_h264_rgb8(
+                std::ptr::null(),
+                0,
+                out.as_mut_ptr(),
+                out.len(),
+                &mut w,
+                &mut h,
+                &mut fmt,
+            )
+        };
+        // Empty input produces no frame; the C ABI reports it as a decode error
+        // so a caller never mistakes a zero-filled buffer for a real picture.
         assert_eq!(rc, CCTV_DECODE_ERR_DECODE);
     }
 }
