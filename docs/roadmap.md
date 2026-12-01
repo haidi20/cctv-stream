@@ -73,7 +73,7 @@ transisi status yang benar.
 dan kontrak frame (siapa memiliki buffer, kapan boleh di-drop) tertulis serta teruji.
 
 Catatan: `push_frame` sudah ada, tetapi belum ada keputusan final apakah frame berasal
-dari Media3, decoder Rust, atau jembatan Surface. Selesaikan ADR 0009 sebelum fase ini
+dari Media3, decoder Rust, atau jembatan Surface. ADR 0009 sudah **Diterima** (Opsi B, Rust penuh); implementasi R-P1-2 mengikuti ADR tersebut.
 dinyatakan selesai.
 
 ## Fase 5 — Android UI & foreground service

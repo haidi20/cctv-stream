@@ -192,6 +192,16 @@ data class DetectionRect(
      */
     val ageMillis: Long? = null,
     /**
+     * Whether Rust kept this box from an earlier frame because the newest
+     * analysis missed the person.
+     *
+     * The person was real a frame or two ago, so the overlay draws the box
+     * dimmed instead of hiding it; that is what stops a single missed
+     * detection from blinking the box away (`docs/detection-quality-todo.md`
+     * Q-07). Rust decides it, Kotlin only renders it.
+     */
+    val stale: Boolean = false,
+    /**
      * Whether Rust placed this person inside the scope the user mapped.
      *
      * Decided by Rust against the same table polygons that decide the counts,

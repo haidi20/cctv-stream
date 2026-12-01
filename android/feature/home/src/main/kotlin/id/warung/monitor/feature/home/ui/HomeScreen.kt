@@ -735,6 +735,7 @@ private fun DetectionOverlay(boxes: List<DetectionRect>, modifier: Modifier = Mo
                         alpha = DetectionOverlayStyle.alphaFor(
                             confidence = visible.confidence,
                             inRegion = box.inRegion,
+                            stale = box.stale,
                         ),
                     ),
                     topLeft = Offset(visible.left * size.width, visible.top * size.height),

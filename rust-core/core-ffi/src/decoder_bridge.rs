@@ -16,7 +16,7 @@ pub const CCTV_DECODE_ERR_BUFFER_TOO_SMALL: c_int = -2;
 pub const CCTV_DECODE_ERR_DECODE: c_int = -3;
 pub const CCTV_DECODE_ERR_LOCK: c_int = -4;
 
-/// Decode one H.264 chunk using the Rust mock decoder (R-P1-2 step 2a/3 scaffold).
+/// Decode one H.264 chunk using the Rust OpenH264 decoder (R-P1-2).
 ///
 /// # Safety
 /// - input must be valid for reads of input_len bytes if input_len > 0.

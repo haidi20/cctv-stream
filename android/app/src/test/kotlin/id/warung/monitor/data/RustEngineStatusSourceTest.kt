@@ -94,7 +94,7 @@ class RustEngineStatusSourceTest {
         override fun subscribe(listener: EngineListener) = Unit
     }
 
-    private fun box(inRegion: Boolean) = id.warung.monitor.core.DetectionBox(
+    private fun box(inRegion: Boolean = true, stale: Boolean = false) = id.warung.monitor.core.DetectionBox(
         x = 0.1f,
         y = 0.2f,
         width = 0.3f,
@@ -103,7 +103,7 @@ class RustEngineStatusSourceTest {
         frameSeq = 12uL,
         capturedAtMs = 1_000uL,
         ageMs = 200uL,
-        stale = false,
+        stale = stale,
         inRegion = inRegion,
     )
 
@@ -184,6 +184,21 @@ class RustEngineStatusSourceTest {
             "the overlay decides staleness from this number, so it must not be re-stamped",
             850L,
             boxes!!.first().ageMillis,
+        )
+    }
+
+    @Test
+    fun the_kept_box_flag_reaches_the_overlay() = runTest {
+        val source = RustEngineStatusSource(
+            engine = { BoxEngine(listOf(box(stale = true), box(stale = false))) },
+        )
+
+        val boxes = source.readDetections(null)!!
+
+        assertEquals(
+            "Kotlin must not decide on its own which boxes Rust kept; got $boxes",
+            listOf(true, false),
+            boxes.map { it.stale },
         )
     }
 
@@ -366,3 +381,4 @@ class RustEngineStatusSourceTest {
         assertEquals(1, second.healthCalls)
     }
 }
+

@@ -1,4 +1,4 @@
-# Status implementasi dan bukti
+﻿# Status implementasi dan bukti
 
 Dokumen ini memisahkan rencana dari bukti. Gunakan istilah berikut secara
 konsisten:
@@ -56,12 +56,12 @@ distribusi di [`release.md`](release.md), kriteria lapangan di
 
 ### 1.1 Prioritas MVP dan audit 2026-11-27
 
-Urutan kerja yang disepakati: **MVP dulu** — satu kamera (video lokal selama kamera belum
+Urutan kerja yang disepakati: **MVP dulu** â€” satu kamera (video lokal selama kamera belum
 ada), status meja kosong/terisi/unknown, monitoring latar, dan bukti resource (baterai,
 RAM, ROM, CPU, suhu). Rincian P0/P1/P2, ambang gate, dan yang sengaja ditunda ada di
 [`mvp-priority.md`](mvp-priority.md); protokol ukurnya di
-[`performance.md`](performance.md) §10 dan aturan klipnya di
-[`testdata.md`](testdata.md) §1.2.
+[`performance.md`](performance.md) Â§10 dan aturan klipnya di
+[`testdata.md`](testdata.md) Â§1.2.
 
 Hasil audit dokumentasi 2026-11-27 (membaca kode dan artefak build), lalu dihitung ulang
 dari artefak `TEST-*.xml` setelah run broad `gradle-run` pada 2026-11-27 malam:
@@ -83,27 +83,27 @@ dari artefak `TEST-*.xml` setelah run broad `gradle-run` pada 2026-11-27 malam:
 | **Total** | **723** | **0** |
 
 Tabel audit di atas dihitung ulang dari artefak `TEST-*.xml` pada 2026-11-27 dan sudah sama
-dengan §1: 705 test debug-only dari 91 XML, 723 dari 95 XML bila varian release
+dengan Â§1: 705 test debug-only dari 91 XML, 723 dari 95 XML bila varian release
 `core:database` dan `core:ui` ikut dihitung. Tidak ada lagi selisih angka antar bagian.
 
 | Temuan | Bukti | Dampak |
 | --- | --- | --- |
 | `tracing` JSON + redaksi terpusat sudah dipakai di `core-ffi` (R-P1-1 selesai 2026-11-28) | `rust-core/core-ffi/src/observability.rs` memasang subscriber JSON berputar (3 file); `Engine::new` memakai `CCTV_LOG_DIR` yang diekspor `EngineLogDirectory` sebelum engine dibuat; `panic_guard`/watchdog memakai `tracing::error!`. Test: `core-ffi/tests/logging.rs`, `EngineLogDirectoryTest`, dan unit redaksi; gate Rust + `:app:testDebugUnitTest` hijau | Log siap dipakai untuk analisis resource; angka di perangkat masih butuh ADB |
-| Rotasi log belum sesuai target ukuran `monitoring.md` §2.3 | Implementasi memakai `Rotation::MINUTELY` + 3 file (`tracing-appender` 0.2.5 tidak punya batas ukuran); target dokumen adalah 3 x 5 MB | Masih aman untuk storage (3 file), tetapi satu menit bisa menampung lebih dari 5 MB bila event sangat padat. Perlu writer khusus bila target 5 MB diwajibkan |
+| Rotasi log belum sesuai target ukuran `monitoring.md` Â§2.3 | Implementasi memakai `Rotation::MINUTELY` + 3 file (`tracing-appender` 0.2.5 tidak punya batas ukuran); target dokumen adalah 3 x 5 MB | Masih aman untuk storage (3 file), tetapi satu menit bisa menampung lebih dari 5 MB bila event sangat padat. Perlu writer khusus bila target 5 MB diwajibkan |
 | `EngineHealth` sudah memuat `rss_kb`, `frames_dropped`, `inference_p50_ms`, `inference_p95_ms` (R-P0-1 host selesai 2026-11-27) | `rust-core/core-ffi/src/types.rs`, `api.rs`, `state.rs`; test lib `core-ffi` 61 hijau | RSS/p50/p95 nyata sudah masuk `cctv-soak.csv` (soak 10 menit); CPU% belum ada sebelum sample kedua |
 | `tools/device-soak.ps1` + `DeviceSoakTest` terverifikasi 2026-11-27 | `tools/device-soak.ps1` menjalankan instrumented `DeviceSoakTest` dengan `-DurationMin`/`-IntervalSec`, menarik `cctv-soak.csv` dan `cctv-soak.txt`; unit test host untuk CSV/parser CPU 16 test hijau. Keyguard diatasi dengan `FLAG_SHOW_WHEN_LOCKED`. **Soak 30 menit lulus**: 30 sampel 60 dtk, PSS 158 122->246 160 kB, RSS 279 392->372 608 kB, baterai 100% (USB), suhu 33,7->34,9 C, thermal `NONE`, `framesIn=3561 sampled=2786 dropped=774`, status `{AVAILABLE=4}`, `tablesChanged=true`. Perbaikan jadwal sampler (toleransi 10% interval, maks 50 ms) menurunkan drop 10 menit dari 214 ke **0** (`framesIn=1186 sampled=1186`) | Soak 8 jam layar mati, HP 4 GB, frame drop RTSP nyata |
 | `DevVideoPipelineTest` **lulus** 2026-11-27 di SM-A176B | API 36 arm64; `libcore_ffi.so` lama diperbarui lewat `build-rust.ps1`; `TextureView` tersedia setelah activity memakai `FLAG_SHOW_WHEN_LOCKED`, jadi keyguard tidak lagi menghalangi. Laporan: tekstur 1080x607, 10 FPS diminta -> 4,5 capture/s, 15/24 FPS -> 3,8 capture/s, `tables=2`, status `AVAILABLE,AVAILABLE`, `modelReady=true` | R-P0-2 terverifikasi di perangkat; angka laju ini sendiri bukan klaim 24 FPS |
 | `table_logs` dan `device_settings` belum ada | Room v4 hanya `camera_profiles`, `outbox`, `monitoring_enabled` | retensi dan prune belum mungkin (K-P1-1) |
-| `ai-engine/src/geometry.rs` dan `core-ffi/src/callback.rs` tidak ada | struktur crate | fungsi tidak hilang (melebur ke `postprocess.rs`/`api.rs`), tetapi peta file `rust-scaffold.md` §4 tidak dipatuhi |
+| `ai-engine/src/geometry.rs` dan `core-ffi/src/callback.rs` tidak ada | struktur crate | fungsi tidak hilang (melebur ke `postprocess.rs`/`api.rs`), tetapi peta file `rust-scaffold.md` Â§4 tidak dipatuhi |
 | `ai-engine/testdata/` kosong, `rust-core/.cargo/config.toml` tidak ada | inspeksi folder | golden frame dan konfigurasi linker per target belum ada |
 | Klip uji 5-23 detik berwatermark | `testdata/videos/` + `SOURCES.md` | cukup untuk uji resource lokal, tidak untuk akurasi atau distribusi |
 
-Snapshot §1 tidak diubah oleh audit ini. Angka baru boleh masuk §1 setelah gate dijalankan
+Snapshot Â§1 tidak diubah oleh audit ini. Angka baru boleh masuk Â§1 setelah gate dijalankan
 ulang dan hasilnya dicatat.
 
 ## 2. Kontradiksi yang harus diselesaikan
 
-Dokumen arsitektur menargetkan Rust membuka RTSP dan melakukan decode. Implementasi FFI saat ini menerima frame RGB lewat push_frame, dan wiring sementara sudah ada: RustCameraSession memanggil Engine.start, EngineFramePump mengirim frame 2 FPS dari preview TextureView, dan total meja tetap - sampai model ONNX nyata siap. Jalur ini adalah opsi C (hybrid sementara) dan belum menggantikan decoder Rust yang direncanakan ADR 0009; jangan menyebutnya satu koneksi.
+Dokumen arsitektur menargetkan Rust membuka RTSP dan melakukan decode. Implementasi FFI saat ini menerima frame RGB lewat push_frame, dan wiring sementara sudah ada: RustCameraSession memanggil Engine.start, EngineFramePump mengirim frame 2 FPS dari preview TextureView, dan total meja tetap - sampai model ONNX nyata siap. Jalur ini adalah opsi C (hybrid sementara), bersifat jembatan ke UI; keputusan target pipeline adalah **Opsi B (Rust penuh)** per ADR 0009 (Diterima). Jangan klaim "single connection" hingga implementasi Opsi B selesai.
 
 Tiga opsi yang mungkin:
 
@@ -113,7 +113,7 @@ Tiga opsi yang mungkin:
 | B. Rust penuh | Surface dari Rust | Rust | Perlu decoder dan jembatan `ANativeWindow` |
 | C. Hybrid sementara | Media3 | Rust | Hanya untuk internal, bukan rilis |
 
-Keputusan dicatat sebagai ADR 0009, tetapi statusnya masih **Diusulkan**. Sampai ADR
+Keputusan dicatat sebagai ADR 0009: **Diterima** (Opsi B, Rust penuh, 2026-12-05).
 itu diterima dan diimplementasikan, jangan menulis "single connection" sebagai fakta.
 
 - Perbaikan load ORT Android 15+ (2026-11-27): `EngineAssetPaths` kini memakai `nativeLibraryDir` bila file
@@ -127,7 +127,7 @@ itu diterima dan diimplementasikan, jangan menulis "single connection" sebagai f
 | --- | --- | --- |
 | `contracts/schemas/*.schema.json` | Ada | Enam schema draft 2020-12 dengan `$id` absolut dan `additionalProperties: false` |
 | `contracts/fixtures/invalid/` | Ada | 15 fixture negatif; setiap schema punya minimal satu |
-| `contracts/tests/schema_test.rs` | Ada + lulus | 23 test integrasi, termasuk lima kasus wajib `tdd-plan.md` Â§6 |
+| `contracts/tests/schema_test.rs` | Ada + lulus | 23 test integrasi, termasuk lima kasus wajib `tdd-plan.md` Ã‚Â§6 |
 | Pemakaian schema di Kotlin | Ada + unit-tested | `ContractSchemaTest` (`:core:model:test`) memvalidasi 6 fixture `valid/` dan 15 `invalid/` langsung dari `contracts/schemas` via `com.networknt:json-schema-validator` 1.5.6, plus output `TableConfigJson.encode`. Tidak ada salinan schema di Kotlin |
 | Pemakaian schema di server | Ada + unit-tested | Handler `/v1/sync`/`/v1/snapshot` memvalidasi payload lewat crate `contracts`; payload dengan field `image` ditolak |
 | `tools/ci/verify.ps1` | Ada + diverifikasi | Gate satu perintah untuk contracts, rust-core (workspace/rtsp/core-ffi cli), tiga ABI NDK, dan seluruh task test/lint/assemble Android. `-SkipNdk`/`-SkipAndroid`/`-SkipAudit` untuk mesin tanpa toolchain. Instrumented test dan kamera nyata tetap di luar script |
@@ -175,7 +175,7 @@ itu diterima dan diimplementasikan, jangan menulis "single connection" sebagai f
   `WarmUpProbeTest` (9 test) menjaga geometri probe, jarak sampel di atas slot 10 FPS, dan
   aturan "0 berarti belum terukur", sementara `RustCameraSessionCountingTest` (12 test)
   membuktikan p95 onboarding menurunkan laju sesi pertama dan p95 kamera nyata menang.
-- Retensi lokal 2026-11-28 (`android-sync.md` §4/§6/§7): `table_logs` di Room v6 ditulis
+- Retensi lokal 2026-11-28 (`android-sync.md` Â§4/Â§6/Â§7): `table_logs` di Room v6 ditulis
   `TableEventRecorder` **setelah** baris outbox durable (kegagalan log tidak menghilangkan
   event), ditandai `synced` saat ACK lewat `OutboxSyncAdapter` -> `markSyncedUpTo(created_at
   baris terakhir yang di-ACK)`, dipangkas `HistoryPruneWorker`/`HistoryPruneScheduler`
@@ -288,7 +288,7 @@ itu diterima dan diimplementasikan, jangan menulis "single connection" sebagai f
   tiga ABI, `:app:testDebugUnitTest` 170 test hijau, `:app:lintDebug` 0 error,
   `:app:assembleDebug` menghasilkan APK. Latensi perangkat 2026-11-27: YOLO11n resmi
   (input 640) pada SM-A176B mencapai p50 216 ms (frame 640x360) dan 238 ms (640x640),
-  ~4 FPS, worker ORT nice 10; rincian di `docs/performance.md` §6.3.1. Suhu dan RSS
+  ~4 FPS, worker ORT nice 10; rincian di `docs/performance.md` Â§6.3.1. Suhu dan RSS
   soak 10 menit terukur (33,7 C, RSS 288 580->366 032 kB); 30 menit sedang
   dijalankan, 8 jam belum diukur.
 - Metrik resource Rust R-P0-1 (2026-11-27, host-only): `EngineHealth` memuat `rss_kb`
@@ -398,7 +398,7 @@ terdistribusi sebagai berikut:
 
 Yang tetap **belum** diputuskan atau belum dibuktikan:
 
-- Pilihan decoder dan jembatan preview (ADR 0009 masih **Diusulkan**).
+- Pipeline video mengikuti ADR 0009 (Diterima, Opsi B: Rust penuh). Preview/deteksi satu jalur decoder Rust (OpenH264 untuk H.264) + ANativeWindow/Surface; `core-ffi::decoder_bridge` memanggil `stream-engine::RustVideoDecoder` (bukan mock). R-P1-2 inti selesai; uji kamera EZVIZ H.264 nyata dan uji klip H.264 valid masih dianjurkan.
 - Kontrak `push_frame` sudah diputuskan dan diuji (RGB888 copy, max width 640, caller
   `Dispatchers.Default`; lihat `rust-scaffold.md` 7.1 dan 5 test FFI), tetapi
   `DirectByteBuffer`/pointer tanpa copy belum dipilih dan belum boleh disebut zero-copy
@@ -412,3 +412,4 @@ Yang tetap **belum** diputuskan atau belum dibuktikan:
 - Anchor deteksi: pusat kotak atau titik kaki.
 - Implementasi server, JSON Schema, dan workflow CI.
 - Build APK, lint, test Compose/instrumented, test perangkat fisik, dan akurasi lapangan.
+

@@ -209,7 +209,7 @@ Kotlin `:app:testDebugUnitTest --tests "id.warung.monitor.engine.*"`.
 | Sesi lama | Frame yang masuk setelah `stop` ditolak `EngineError::NotRunning`; `stop` menaikkan generation agar frame in-flight tidak menyentuh sesi baru. |
 | Frame saat inferensi sibuk | Tidak diantrekan dan tidak di-drop oleh FFI. `push_frame` memegang lock detektor, jadi pemanggil kedua menunggu sampai inferensi pertama selesai; itulah sebabnya laju capture nyata dibatasi biaya inferensi (~4 FPS untuk YOLO11n input 640), bukan angka yang diminta. Pembatasan laju ada di `inference_fps` (0.5-24 sejak 2026-11-27) dan di `InferenceBudget`/`EngineFramePump`. Frame yang lebih cepat dari jadwal tetap menaikkan `frames_in` (bukti kamera hidup) tetapi tidak menambah `frames_sampled`. |
 | Model belum siap | Frame valid tetap menaikkan `frames_in`, lalu `push_frame` mengembalikan `EngineError::NotRunning` karena tidak ada detektor. Total meja tetap `unknown`, bukan nol. |
-| Dua decoder | Kotlin hanya mengirim frame hasil capture `TextureView`; Rust tidak membuka RTSP selama jalur hybrid ini dipakai. Satu stream, satu decoder (Media3). Ini belum menggantikan decoder Rust (ADR 0009 masih Diusulkan). |
+| Dua decoder | Kotlin hanya mengirim frame hasil capture `TextureView`; Rust tidak membuka RTSP selama jalur hybrid ini dipakai. Satu stream, satu decoder (Media3) — ini jalur sementara/hybrid untuk UI; target akhir per ADR 0009 (**Diterima**, Opsi B) adalah decoder Rust + preview dari jalur Rust. |
 
 Konsekuensi yang harus dijaga: karena pemanggilan **sinkron dan tidak punya batas
 waktu**, Kotlin wajib memanggil dari dispatcher background. Memanggil dari Main akan

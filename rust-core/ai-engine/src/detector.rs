@@ -248,6 +248,27 @@ impl DetectorConfig {
         }
         Ok(self)
     }
+
+    /// Same config with new confidence/IoU thresholds, or an error.
+    ///
+    /// Only these two fields are replaced, so a runtime change cannot disturb
+    /// the model-driven input size or the thread budget. On error the original
+    /// value is untouched, which is what lets the caller keep the previous
+    /// thresholds instead of caching a half-applied preset.
+    pub fn with_thresholds(
+        self,
+        confidence_threshold: f32,
+        iou_threshold: f32,
+    ) -> Result<Self, AiError> {
+        let candidate = Self {
+            confidence_threshold,
+            iou_threshold,
+            ..self
+        };
+        // `validate` names the field that failed, so the caller can say which
+        // preset value is unusable instead of "invalid config".
+        candidate.validate()
+    }
 }
 
 /// Apply the phone-friendly session options.
@@ -382,6 +403,25 @@ impl Detector {
         self.config
     }
 
+    /// Update confidence and IoU thresholds at runtime (without reloading the model).
+    ///
+    /// Unlike the other config fields, these two are safe to change mid-session:
+    /// the session keeps its loaded graph and thread budget, only the decode
+    /// floor moves. A rejected value leaves the previous thresholds in place, so
+    /// a bad preset cannot silently loosen detection.
+    ///
+    /// Values must be in `0..=1`; anything else returns [`AiError::Config`].
+    pub fn set_thresholds(
+        &mut self,
+        confidence_threshold: f32,
+        iou_threshold: f32,
+    ) -> Result<(), AiError> {
+        self.config = self
+            .config
+            .with_thresholds(confidence_threshold, iou_threshold)?;
+        Ok(())
+    }
+
     /// Detect people in one RGB frame.
     pub fn detect(&mut self, frame: RgbFrame<'_>) -> Result<Vec<BoxRect>, AiError> {
         let letterbox = self
@@ -491,6 +531,48 @@ mod tests {
             ..DetectorConfig::default()
         };
         assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn a_runtime_threshold_change_replaces_only_the_two_thresholds() {
+        let before = DetectorConfig {
+            input_size: 320,
+            intra_threads: 1,
+            ..DetectorConfig::default()
+        };
+        let after = before
+            .with_thresholds(0.45, 0.6)
+            .expect("in-range thresholds are valid");
+
+        assert_eq!(after.confidence_threshold, 0.45);
+        assert_eq!(after.iou_threshold, 0.6);
+        assert_eq!(after.input_size, before.input_size);
+        assert_eq!(after.intra_threads, before.intra_threads);
+        assert_eq!(after.filter, before.filter);
+    }
+
+    #[test]
+    fn a_rejected_threshold_change_names_the_field() {
+        let before = DetectorConfig::default();
+
+        for (confidence, iou, field) in [
+            (1.5, 0.5, "confidence_threshold"),
+            (0.35, -0.1, "iou_threshold"),
+            (f32::NAN, 0.5, "confidence_threshold"),
+        ] {
+            let error = before
+                .with_thresholds(confidence, iou)
+                .expect_err("out-of-range thresholds must be rejected");
+            assert!(
+                error.to_string().contains(field),
+                "the error must name {field}, got: {error}"
+            );
+        }
+
+        // `DetectorConfig` is `Copy`, so a rejected change can never leave a
+        // half-applied preset in the caller.
+        assert_eq!(before.confidence_threshold, DEFAULT_CONFIDENCE);
+        assert_eq!(before.iou_threshold, DEFAULT_IOU);
     }
 
     #[test]

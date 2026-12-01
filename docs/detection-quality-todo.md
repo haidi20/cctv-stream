@@ -341,6 +341,19 @@ jauh hilang sama sekali, dan tidak ada cara menyesuaikan tanpa build ulang APK.
    (`multi_table.rs:92` `min_confidence`). Dokumen ini mengubah yang pertama; yang kedua
    hanya boleh berubah bersama Q-03.
 
+**Status 2026-12-01 (host).** Sisi Rust selesai: `EngineConfig` sudah membawa
+`confidence_threshold`/`iou_threshold`/`min_box_px` (divalidasi, bukan di-clamp diam-diam),
+`DetectorConfig::with_thresholds` hanya mengganti dua ambang tanpa menyentuh `input_size`
+atau `intra_threads`, dan FFI mengekspos `Engine::set_detection_thresholds(confidence, iou)`
+supaya preset bisa diganti di sesi berjalan tanpa restart (map, debounce, dan stream tetap).
+Nilai di luar `0..=1` -> `EngineError::Config` yang menyebut nama field dan **tidak** mengubah
+ambang lama; sebelum sesi dimulai -> `EngineError::NotRunning`. Bukti host: `cargo fmt`,
+`cargo clippy --workspace --all-targets -D warnings`, `cargo test --workspace` hijau, plus
+test ONNX nyata `runtime_threshold_change_applies_without_restarting` (0.95 menyembunyikan
+orang 0.9, 0.5 memunculkannya di frame berikutnya, 1.5 ditolak). Yang belum: preset UI dan
+penyimpanan per perangkat di Kotlin (langkah 2), serta tabel Q-03 yang membuktikan ambang
+mana yang lebih baik.
+
 **Uji penjaga.** `core-ffi`: `confidence_out_of_range_is_rejected_with_reason`,
 `a_threshold_above_the_planted_score_drops_the_box` dan
 `box_filter_bounds_reach_the_decoder` (bergantung fixture ONNX, lihat langkah 5 rencana

@@ -4,7 +4,7 @@
 //! `tools/onnx-test/gen_synthetic_model.py`. Without the variable the test is
 //! skipped.
 
-use core_ffi::{Engine, EngineConfig, TableStatus};
+use core_ffi::{Engine, EngineConfig, EngineError, TableStatus};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -69,7 +69,13 @@ fn engine_turns_a_planted_person_into_an_occupied_event() {
         eprintln!("skipped: CCTV_ONNX_TEST_MODEL_640 is not set");
         return;
     };
-    let (engine, runtime_marker) = start_engine(&model_path, "event");
+    // The planted box ends above the polygon's bottom edge, so the
+    // `FootWithFallback` default (Q-04) would place its foot outside the table.
+    // This test covers the event pipeline, not the anchor policy, so it pins the
+    // centre anchor that Q-04 kept as the documented behaviour for whole boxes.
+    let (engine, runtime_marker) = start_engine_with(&model_path, "event", |config| {
+        config.anchor = Some("center".to_string());
+    });
 
     let frame = vec![128_u8; 640 * 640 * 3];
     let events = engine.push_frame(640, 640, frame).expect("analyse frame");
@@ -172,4 +178,64 @@ fn box_filter_bounds_reach_the_decoder() {
     );
     assert_eq!(normal.stop(), Ok(()));
     let _ = std::fs::remove_file(normal_marker);
+}
+
+/// Q-05: a running session can be re-tuned without restarting it.
+///
+/// The synthetic model plants one person at confidence 0.9. Starting above that
+/// floor hides it; lowering the floor at runtime must make it visible on the
+/// next analysed frame, with the same engine, map and stream. An out-of-range
+/// value must be rejected and leave the working floor in place.
+#[test]
+fn runtime_threshold_change_applies_without_restarting() {
+    let Ok(model_path) = std::env::var("CCTV_ONNX_TEST_MODEL_640") else {
+        eprintln!("skipped: CCTV_ONNX_TEST_MODEL_640 is not set");
+        return;
+    };
+    let frame = vec![128_u8; 640 * 640 * 3];
+
+    let (engine, marker) = start_engine_with(&model_path, "thresholds", |config| {
+        config.confidence_threshold = Some(0.95);
+    });
+
+    engine
+        .push_frame(640, 640, frame.clone())
+        .expect("analyse frame");
+    assert!(
+        engine.last_detections().expect("detections").is_empty(),
+        "a 0.95 floor must hide the planted 0.9 person"
+    );
+
+    engine
+        .set_detection_thresholds(0.5, 0.5)
+        .expect("an in-range threshold change must be accepted");
+    // The sampler runs at 5 FPS, so the next frame is only due after 200 ms.
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    engine
+        .push_frame(640, 640, frame.clone())
+        .expect("analyse frame");
+    assert_eq!(
+        engine.last_detections().expect("detections").len(),
+        1,
+        "the lowered floor must reach the decoder on the next analysed frame"
+    );
+
+    let error = engine
+        .set_detection_thresholds(1.5, 0.5)
+        .expect_err("an out-of-range floor must be rejected");
+    assert!(
+        matches!(&error, EngineError::Config { reason } if reason.contains("confidence_threshold")),
+        "the error must name the field, got: {error:?}"
+    );
+
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    engine.push_frame(640, 640, frame).expect("analyse frame");
+    assert_eq!(
+        engine.last_detections().expect("detections").len(),
+        1,
+        "a rejected change must leave the previous floor in place"
+    );
+
+    assert_eq!(engine.stop(), Ok(()));
+    let _ = std::fs::remove_file(marker);
 }

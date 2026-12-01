@@ -465,6 +465,8 @@ class EngineFramePumpTest {
             inferenceFpsCalls += inferenceFps
         }
 
+        override fun setDetectionThresholds(confidenceThreshold: Float, iouThreshold: Float) = Unit
+
         override fun setTables(tablesJson: String) = Unit
 
         override fun tables(): List<id.warung.monitor.core.TableSnapshot> = emptyList()

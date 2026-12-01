@@ -743,7 +743,7 @@ gambar di layar ada dua arah yang mungkin:
 | K7 (kandidat) | Surface Rust | Rust | Bisa satu koneksi, tetapi decoder dan bridge belum ada |
 
 Timeline ini adalah **usulan**. Sebelum K5, ADR 0009 harus **diterima**, bukan sekadar
-dicatat; saat ini statusnya masih Diusulkan. Alternatif yang sah:
+dicatat sebagai **Diterima** (Opsi B, Rust penuh, 2026-12-05). Alternatif historis yang sah:
 Media3 tetap menjadi satu-satunya decoder, lalu frame RGB diteruskan ke Rust dengan
 anggaran copy yang terukur.
 
@@ -1242,7 +1242,7 @@ K8 sinkronisasi + monitoring                       ~5 hari
 - [ ] Preview dari Surface + deteksi satu koneksi
 - [ ] Media3 dihapus dari build rilis
 - [ ] Soak 8 jam lulus
-- [ ] ADR 0009 diterima sebelum implementasi dimulai (saat ini masih Diusulkan)
+- [ ] ADR 0009 diterima sebelum implementasi dimulai (lihat ADR: **Diterima**, Opsi B 2026-12-05)
 - [ ] Tidak ada dua koneksi RTSP di build rilis
 
 ---

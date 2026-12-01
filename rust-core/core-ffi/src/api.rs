@@ -356,6 +356,42 @@ impl Engine {
         })
     }
 
+    /// Change the confidence and NMS IoU thresholds of a running session.
+    ///
+    /// This is the Q-05 knob the device needs: a preset can be re-applied
+    /// without restarting the engine, so the map, debounce timers and stream
+    /// stay up. Only the decode floor moves; the loaded graph and the thread
+    /// budget are untouched, so the change takes effect on the next analysed
+    /// frame.
+    ///
+    /// An out-of-range value is [`EngineError::Config`] naming the field and
+    /// leaves both thresholds as they were. `NotRunning` means no model is
+    /// loaded; there is nothing to retune before a session starts.
+    pub fn set_detection_thresholds(
+        &self,
+        confidence_threshold: f32,
+        iou_threshold: f32,
+    ) -> Result<(), EngineError> {
+        guard(|| {
+            let generation = self.generation.load(Ordering::Acquire);
+            // Same lock order as `push_frame`: confirm the session, then take
+            // the detector. Taking the detector first would deadlock against
+            // an inference that already holds it and then wants the state.
+            if !self.is_current(generation) {
+                return Err(EngineError::NotRunning);
+            }
+            let mut detector = lock(&self.detector);
+            let Some(detector) = detector.as_mut() else {
+                return Err(EngineError::NotRunning);
+            };
+            detector
+                .set_thresholds(confidence_threshold, iou_threshold)
+                .map_err(|error| EngineError::Config {
+                    reason: ai_config_reason(error),
+                })
+        })
+    }
+
     /// Remove every listener.
     pub fn clear_listeners(&self) {
         lock(&self.listeners).clear();
@@ -2020,6 +2056,17 @@ mod tests {
 
         assert!(matches!(error, EngineError::NotRunning));
         assert_eq!(engine.health().unwrap().inference_fps, 0.0);
+    }
+
+    #[test]
+    fn threshold_changes_are_rejected_before_a_session_starts() {
+        let engine = Engine::new();
+
+        let error = engine
+            .set_detection_thresholds(0.45, 0.6)
+            .expect_err("no detector is loaded before start");
+
+        assert!(matches!(error, EngineError::NotRunning));
     }
 
     #[test]

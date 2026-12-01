@@ -118,6 +118,27 @@ object DetectionOverlayStyle {
         if (inRegion) alphaFor(confidence) else OutOfScopeAlpha
 
     /**
+     * Opacity of a kept-from-an-earlier-frame box, before [alphaFor] scales it.
+     *
+     * Rust holds a tracked person for two missed frames so a dropped detection
+     * does not blank the box (`Q-07`). The box is no longer fresh evidence, so
+     * it is drawn at half strength: visible enough not to flicker, faint enough
+     * that it never reads as a confirmed hit.
+     */
+    const val StaleAlpha: Float = 0.5f
+
+    /**
+     * Opacity for a box, folding in whether Rust kept it from an earlier frame.
+     *
+     * A stale box still follows the confidence and scope rules, then fades by
+     * [StaleAlpha]; it is dimmed, never hidden, because the person really was
+     * there one frame ago. Age is handled separately by [freshBoxes].
+     */
+    fun alphaFor(confidence: Float, inRegion: Boolean, stale: Boolean): Float {
+        val base = alphaFor(confidence, inRegion)
+        return if (stale) base * StaleAlpha else base
+    }
+    /**
      * [rect] trimmed to the visible `0..1` frame, or `null` when nothing is left.
      *
      * Boxes are clamped to the frame by Rust, but a stroke is drawn centred on

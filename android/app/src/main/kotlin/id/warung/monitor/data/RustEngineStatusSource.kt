@@ -220,6 +220,7 @@ class RustEngineStatusSource(
                 height = box.height,
                 confidence = box.confidence,
                 ageMillis = box.ageMs.toLong(),
+                stale = box.stale,
                 inRegion = box.inRegion,
             )
         }

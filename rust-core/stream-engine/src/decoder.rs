@@ -1,3 +1,6 @@
+use openh264::decoder::Decoder as O264Decoder;
+use openh264::formats::YUVSource;
+
 use crate::format::PixelFormat;
 use crate::StreamError;
 
@@ -11,56 +14,80 @@ pub struct DecodedVideoFrame {
     pub data: Vec<u8>,
 }
 
-/// Minimal decoder scaffold for B1 (decoder in Rust).
-///
-/// The concrete H.264/H.265 decode will be wired in a later step (R-P1-2).
-/// Until then, mock decoding returns a deterministic synthetic frame so FFI/Kotlin
-/// plumbing can be exercised on host and emulator.
-#[derive(Debug, Default)]
-pub struct RustVideoDecoder;
+/// Decoder implementation strategy for R-P1-2.
+pub struct RustVideoDecoder {
+    _api: openh264::OpenH264API,
+    decoder: Option<O264Decoder>,
+}
+
+impl Default for RustVideoDecoder {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 impl RustVideoDecoder {
     pub fn new() -> Self {
-        Self
+        // Build default API from source; the library caches decoder params per thread
+        let api = openh264::OpenH264API::from_source();
+        Self {
+            _api: api,
+            decoder: None,
+        }
     }
 
-    /// Decode a single H.264 access unit / NAL byte stream chunk.
+    fn ensure_decoder(&mut self) -> Result<&mut O264Decoder, StreamError> {
+        if self.decoder.is_none() {
+            let decoder = O264Decoder::new(openh264::OpenH264API::from_source()).map_err(|e| {
+                StreamError::Decode {
+                    detail: format!("openh264 decoder init failed: {e:?}"),
+                }
+            })?;
+            self.decoder = Some(decoder);
+        }
+        Ok(self.decoder.as_mut().expect("decoder initialized"))
+    }
+
+    /// Decode one H.264 access unit / NAL byte-stream chunk.
     ///
-    /// Mock behavior (step 2a): ignores input and returns a fixed synthetic RGBA frame.
-    pub fn decode_h264(&mut self, _input: &[u8]) -> Result<Option<DecodedVideoFrame>, StreamError> {
-        Ok(Some(Self::mock_rgba_frame()))
-    }
-
-    /// Decode a single H.265 access unit / NAL byte stream chunk.
-    ///
-    /// Mock behavior (step 2a): ignores input and returns a fixed synthetic RGBA frame.
-    pub fn decode_h265(&mut self, _input: &[u8]) -> Result<Option<DecodedVideoFrame>, StreamError> {
-        Ok(Some(Self::mock_rgba_frame()))
-    }
-
-    fn mock_rgba_frame() -> DecodedVideoFrame {
-        // Small, deterministic frame for host/emulator plumbing tests.
-        let width: u32 = 128;
-        let height: u32 = 96;
-        let mut data = Vec::with_capacity((width as usize) * (height as usize) * 4);
-        for y in 0..height {
-            for x in 0..width {
-                // Simple horizontal gradient + vertical banding so the frame is visibly structured.
-                let r = ((x * 255) / (width.saturating_sub(1).max(1))) as u8;
-                let g = ((y * 255) / (height.saturating_sub(1).max(1))) as u8;
-                let b = (((x + y) * 128) / (width + height).saturating_sub(2).max(1)) as u8;
-                data.push(r);
-                data.push(g);
-                data.push(b);
-                data.push(255);
+    /// Returns `Ok(None)` when the decoder needs more data (headers only, or a
+    /// partial access unit). Returns `Ok(Some(frame))` with an RGBA8 frame when
+    /// a picture is ready. Corrupt bitstreams yield `Err(StreamError::Decode)`.
+    pub fn decode_h264(&mut self, data: &[u8]) -> Result<Option<DecodedVideoFrame>, StreamError> {
+        if data.is_empty() {
+            return Ok(None);
+        }
+        let decoder = self.ensure_decoder()?;
+        match decoder.decode(data) {
+            Ok(Some(yuv)) => {
+                let width = yuv.width() as u32;
+                let height = yuv.height() as u32;
+                let mut rgba = vec![0u8; (width as usize) * (height as usize) * 4];
+                yuv.write_rgba8(&mut rgba);
+                Ok(Some(DecodedVideoFrame {
+                    width,
+                    height,
+                    format: PixelFormat::Rgba8,
+                    data: rgba,
+                }))
             }
+            Ok(None) => Ok(None),
+            Err(e) => Err(StreamError::Decode {
+                detail: format!("openh264 decode failed: {e:?}"),
+            }),
         }
-        DecodedVideoFrame {
-            width,
-            height,
-            format: PixelFormat::Rgba8,
-            data,
-        }
+    }
+
+    /// Decode one H.265 access unit.
+    ///
+    /// OpenH264 does not implement HEVC decoding, so this returns a decode
+    /// error. The camera must be configured to H.264 (the EZVIZ default for
+    /// sub-streams); supporting HEVC needs a different decoder stack and an
+    /// ADR update.
+    pub fn decode_h265(&mut self, _data: &[u8]) -> Result<Option<DecodedVideoFrame>, StreamError> {
+        Err(StreamError::Decode {
+            detail: "H.265/HEVC decoding is not supported by OpenH264; use H.264 stream or a different decoder".to_string(),
+        })
     }
 }
 
@@ -69,24 +96,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn mock_h264_returns_fixed_rgba_frame() {
+    fn empty_h264_returns_none() {
         let mut dec = RustVideoDecoder::new();
-        let frame = dec.decode_h264(&[0, 0, 0, 1, 0x65]).unwrap().unwrap();
-        assert_eq!(frame.width, 128);
-        assert_eq!(frame.height, 96);
-        assert_eq!(frame.format, PixelFormat::Rgba8);
-        assert_eq!(frame.data.len(), (128 * 96 * 4) as usize);
-        // Deterministic corner sample (x=0,y=0): r = 0, g = 0, b = 0
-        assert_eq!(&frame.data[0..4], &[0, 0, 0, 255]);
+        assert!(dec.decode_h264(&[]).unwrap().is_none());
     }
 
     #[test]
-    fn mock_h265_returns_fixed_rgba_frame() {
+    fn h265_returns_error() {
         let mut dec = RustVideoDecoder::new();
-        let frame = dec.decode_h265(&[]).unwrap().unwrap();
-        assert_eq!(frame.width, 128);
-        assert_eq!(frame.height, 96);
-        assert_eq!(frame.format, PixelFormat::Rgba8);
-        assert_eq!(frame.data.len(), (128 * 96 * 4) as usize);
+        assert!(dec.decode_h265(&[]).is_err());
     }
 }
