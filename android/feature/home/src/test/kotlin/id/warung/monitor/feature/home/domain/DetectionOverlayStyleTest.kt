@@ -206,6 +206,33 @@ class DetectionOverlayStyleTest {
     }
 
     @Test
+    fun a_stale_box_is_dimmed_by_the_stale_factor() {
+        val confident = DetectionOverlayStyle.alphaFor(confidence = 0.9f, inRegion = true)
+        val kept = DetectionOverlayStyle.alphaFor(confidence = 0.9f, inRegion = true, stale = true)
+
+        assertEquals(confident * DetectionOverlayStyle.StaleAlpha, kept, 1e-6f)
+        assertTrue("a kept box must not vanish into the blink Q-07 removes", kept > 0f)
+        assertTrue("a kept box must not look as strong as a fresh one", kept < confident)
+    }
+
+    @Test
+    fun a_fresh_box_ignores_the_stale_factor() {
+        assertEquals(
+            DetectionOverlayStyle.alphaFor(confidence = 0.6f, inRegion = true),
+            DetectionOverlayStyle.alphaFor(confidence = 0.6f, inRegion = true, stale = false),
+            1e-6f,
+        )
+    }
+
+    @Test
+    fun a_stale_out_of_scope_box_stays_fainter_than_any_in_scope_box() {
+        val keptOutside = DetectionOverlayStyle.alphaFor(confidence = 1f, inRegion = false, stale = true)
+        assertTrue(
+            "being kept must not promote a pedestrian; got $keptOutside",
+            keptOutside < DetectionOverlayStyle.alphaFor(confidence = 0f, inRegion = true),
+        )
+    }
+    @Test
     fun the_saved_map_is_drawn_instead_of_the_engine_rectangle() {
         val saved = listOf(square(0.2, 0.2, 0.1))
         val fallback = AnalysisScope(x = 0.0f, y = 0.0f, width = 1f, height = 1f)

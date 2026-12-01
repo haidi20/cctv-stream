@@ -81,14 +81,14 @@ Prasyarat/catatan: Rust sudah menyediakan `frame_seq`, `captured_at_ms`, `age_ms
 
 ---
 
-### Q-07 (Kotlin) — Stabilitas tampilan kotak (tracking/hold)
+### Q-07 (Kotlin) — Stabilitas tampilan kotak (tracking/hold) — ✅ Selesai 2026-12-01
 **Sumber:** `docs/detection-quality-todo.md` §2 (Q-07); Rust ada di doc, sisa Kotlin.
 
-- [ ] Overlay membaca state `stale` dari data deteksi (jika belum ada alur end-to-end di Kotlin).
-- [ ] Terapkan aturan visual: tidak render kotak stale sebagai live penuh; pertimbangkan hold singkat + fade sesuai doc.
-- [ ] Pastikan tidak bentrok dengan Q-02/Q-13 (urutan render, prioritas state).
-- [ ] Uji: uji Compose/state untuk kasus stale muncul/hilang.
-- [ ] Verifikasi di perangkat (25–30 FPS stream) — catat hasil.
+- [x] Overlay membaca state `stale` dari data deteksi (jika belum ada alur end-to-end di Kotlin).
+- [x] Terapkan aturan visual: tidak render kotak stale sebagai live penuh; pertimbangkan hold singkat + fade sesuai doc.
+- [x] Pastikan tidak bentrok dengan Q-02/Q-13 (urutan render, prioritas state).
+- [x] Uji: uji Compose/state untuk kasus stale muncul/hilang.
+- [ ] Verifikasi di perangkat (25–30 FPS stream) — **belum diverifikasi** (butuh perangkat).
 
 ---
 
